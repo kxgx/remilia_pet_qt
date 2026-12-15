@@ -1500,7 +1500,7 @@ jobs:
   # 供分支保护规则挂载，避免逐 job 罗列。
   # ===================================================================
   ci-passed:
-    name: 全平台编译通过
+    name: 全平台编译检查与摘要
     needs: [checks, deepsec, win-x64, mac-x64, mac-arm64, linux-x64, linux-arm64, windows-arm64, linux-distros, freebsd]
     if: always() && github.repository == 'kxgx/remilia_pet_qt'
     runs-on: ubuntu-latest
