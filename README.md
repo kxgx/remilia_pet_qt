@@ -138,7 +138,7 @@ resources/          ← 替换资源根目录（也支持中文名"资源"）
 
 ## 静态编译版本
 
-> 由于 vcpkg 编译 Qt 静态库的中间产物体积超过 19 GB，超出 GitHub Actions 缓存上限（10 GB），静态链接版本无法使用 GitHub 托管 runner。CI 上通过自托管 runner（NAS Windows 虚拟机）完成静态构建（本地也可编译）。
+> 由于 vcpkg 编译 Qt 静态库的中间产物体积超过 19 GB，超出 GitHub Actions 缓存上限（10 GB），静态链接版本无法使用 GitHub 托管 runner。CI 上通过自托管 runner 完成静态构建（本地也可编译）。
 
 ### 编译环境要求
 
