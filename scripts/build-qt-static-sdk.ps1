@@ -1,5 +1,6 @@
 # Builds a minimal Release-only static Qt 6.12.1 SDK for Windows x64 (MSVC, /MT).
-# Used by the GitHub-hosted static CI job (cache miss) and local static builds.
+# Builds/remediates the prebuilt static Qt SDK consumed by GitHub CI and local static builds.
+# CI restores the compressed SDK asset from GitHub Releases (see docs).
 # ASCII only: Windows PowerShell 5.1 reads BOM-less scripts as ANSI.
 param(
     [string]$Prefix = 'C:/Qt/6.12.1-static',

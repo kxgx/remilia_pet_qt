@@ -603,7 +603,8 @@ jobs:
           awk '/^  static:/,/^  release:/' /tmp/bld.yml > /tmp/st.txt
           grep -q 'runs-on: windows-2022' /tmp/st.txt || { echo "FAIL: static job must run on GitHub-hosted windows-2022"; exit 1; }
           if grep -q 'self-hosted' /tmp/st.txt; then echo "FAIL: static job must not use self-hosted runners"; exit 1; fi
-          grep -q 'build-qt-static-sdk.ps1' /tmp/st.txt || { echo "FAIL: static job must build cached Release-only Qt SDK"; exit 1; }
+          grep -q 'releases/download/1.1.1-dev/qt-sdk-6.12.1-msvc2022.zip' /tmp/st.txt || { echo "FAIL: static job must restore pinned Qt SDK asset"; exit 1; }
+          grep -q '3a62beee5a9f08af39b70daf46727ba2277d2238a016b67b5d70c335f865acf5' /tmp/st.txt || { echo "FAIL: static job must verify Qt SDK SHA256"; exit 1; }
           grep -q 'actions/cache/restore@v' /tmp/st.txt && grep -q 'actions/cache/save@v' /tmp/st.txt || { echo "FAIL: static job must restore/save the Qt SDK cache"; exit 1; }
           grep -q -- '-static -static-runtime' scripts/build-qt-static-sdk.ps1 || { echo "FAIL: Qt SDK must use -static -static-runtime (single EXE, no VC runtime DLL)"; exit 1; }
           grep -q 'DSTATIC_BUILD=ON' /tmp/st.txt || { echo "FAIL: static app build must set -DSTATIC_BUILD=ON"; exit 1; }
@@ -1190,14 +1191,21 @@ jobs:
           path: C:/Qt/6.12.1-static
           key: qt-static-6.12.1-msvc2022-release-v1
 
-      - name: 构建静态 Qt SDK（缓存未命中）
+      - name: 下载预构建静态 Qt SDK（缓存未命中，GitHub Release 资产）
         if: steps.qt-sdk-cache.outputs.cache-hit != 'true'
-        shell: cmd
         run: |
-          for /f "usebackq tokens=*" %%i in (`"%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath`) do set "VSDIR=%%i"
-          if not defined VSDIR (echo Visual Studio C++ tools not found & exit /b 1)
-          call "%VSDIR%\VC\Auxiliary\Build\vcvars64.bat"
-          powershell -NoProfile -ExecutionPolicy Bypass -File scripts\build-qt-static-sdk.ps1 -Prefix C:/Qt/6.12.1-static -WorkDir C:/qt-static-build
+          $zip = 'C:/qt-sdk-6.12.1-msvc2022.zip'
+          $dest = 'C:/Qt/6.12.1-static'
+          $url = 'https://github.com/kxgx/remilia_pet_qt/releases/download/1.1.1-dev/qt-sdk-6.12.1-msvc2022.zip'
+          New-Item -ItemType Directory -Force -Path $dest | Out-Null
+          curl.exe -L --fail --retry 5 --retry-all-errors --retry-delay 5 -o $zip $url
+          if ($LASTEXITCODE -ne 0) { throw "Qt static SDK download failed ($LASTEXITCODE)" }
+          $actual = (Get-FileHash -Algorithm SHA256 -LiteralPath $zip).Hash.ToLowerInvariant()
+          if ($actual -ne '3a62beee5a9f08af39b70daf46727ba2277d2238a016b67b5d70c335f865acf5') { throw "Qt static SDK SHA256 mismatch: $actual" }
+          Expand-Archive -LiteralPath $zip -DestinationPath $dest -Force
+          Remove-Item -LiteralPath $zip -Force
+          if (-not (Test-Path 'C:/Qt/6.12.1-static/lib/cmake/Qt6/Qt6Config.cmake')) { throw 'Qt static SDK incomplete' }
+          Write-Host 'Qt static SDK restored from GitHub Release asset'
 
       - name: 保存静态 Qt SDK 缓存
         if: steps.qt-sdk-cache.outputs.cache-hit != 'true'
