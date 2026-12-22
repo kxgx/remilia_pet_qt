@@ -118,7 +118,7 @@ resources/          ← 替换资源根目录（也支持中文名"资源"）
 
 ### 门禁（编译前）
 
-- **53 项约束检查**（checks job）：QSettings/资源路径/窗口缩放/位置锚点/NAS 安全护栏等，见 `docs/项目约束文件.md`
+- **53 项约束检查**（checks job）：QSettings/资源路径/窗口缩放/位置锚点/发布 job 安全护栏等，见 `docs/项目约束文件.md`
 - **DeepSec 漏洞审查**（deepsec job）：全仓库 L1（幻觉包/硬编码密钥/不安全配置）+ L2（轻量 SAST）扫描，critical 发现即失败
 - **clang-format 风格检查**：全量 `--dry-run --Werror`（配置在 `.clang-format`）
 - 9 个编译 job 均 `needs` 门禁——检查不过，编译一步都不会启动；仅 .md/工作流等非代码变更时编译矩阵自动跳过（tag 恒编译）
@@ -127,7 +127,7 @@ resources/          ← 替换资源根目录（也支持中文名"资源"）
 
 | 平台 | 架构 | Runner | 说明 |
 |------|------|--------|------|
-| Windows | x64 | windows-2022 | aqtinstall Qt 6.8.2，动态 + 静态（NAS 自托管）双版本 |
+| Windows | x64 | windows-2022 | aqtinstall Qt 6.8.2 动态版 + 源码构建 Release-only 静态 Qt SDK（Actions 缓存）的静态版 |
 | Windows | ARM64 | windows-11-arm | install-qt-action（自动处理宿主工具依赖） |
 | macOS | x64 (Intel) | macos-26-intel | Homebrew Qt |
 | macOS | ARM64 | macos-latest | Homebrew Qt |
@@ -135,7 +135,7 @@ resources/          ← 替换资源根目录（也支持中文名"资源"）
 | Linux 15 发行版矩阵 | x86_64 / ARM64 | 容器内编译检查 | Debian stable/testing、Fedora latest/rawhide、openSUSE Tumbleweed、Arch、Ubuntu latest/devel（仅编译检查，不打包） |
 | FreeBSD | x86_64 | vmactions VM | pkg Qt，编译检查 |
 
-所有动态平台均开启 `-DCMAKE_COMPILE_WARNING_AS_ERROR=ON`（警告即失败）。
+所有编译平台均开启 `-DCMAKE_COMPILE_WARNING_AS_ERROR=ON`（警告即失败）。
 
 > **已知限制**：
 > - **Arch Linux**：发行版矩阵仅编译检查，不打包 `.pkg.tar.zst`，用户下载便携版 `.tar.gz`
@@ -148,13 +148,13 @@ resources/          ← 替换资源根目录（也支持中文名"资源"）
 - 动态版标记 **Latest**（`make_latest: true`），静态版不标记
 - 发布产物附 `sums.txt`（Build 版本头 + sha256 校验和）与 `changelog.txt`（最近 15 条变更）
 - 每次运行的「全平台编译通过」job 会输出**编译摘要**（job summary：✅ 通过 / 跳过 / ❌ 失败 表；非代码变更时注明矩阵跳过）
-- 静态版由 NAS 自托管 runner 编译；Gitee Release 自动同步
+- 静态版与 Gitee Release 同步均在 GitHub 托管 runner 上完成，无需自托管 NAS
 
 ## 静态编译版本
 
-> 静态链接版本仍需单文件全静态 EXE，因此继续使用 vcpkg 编译的 Qt 静态库。vcpkg 默认同时编译 Release+Debug，旧流程的 `buildtrees/packages/downloads` 中间产物超过 19 GB（超出 GitHub Actions 缓存上限 10 GB），所以 CI 仍由自托管 runner（NAS Windows 虚拟机）完成静态构建（本地也可编译）。
+> 单文件全静态 EXE 保留。静态版直接在 GitHub 托管 `windows-2022` 上编译：首次（或缓存失效时）由 [`scripts/build-qt-static-sdk.ps1`](scripts/build-qt-static-sdk.ps1) 用 Release-only + 静态 CRT（`-static -static-runtime`）构建最小 Qt 6.8.2 静态 SDK（仅 qtbase，自带 zlib/png/jpeg/freetype/harfbuzz/pcre，关闭 OpenSSL/zstd），安装前缀约 0.26 GB 存入 Actions cache；之后恢复缓存，只编译应用。
 >
-> 为压低磁盘占用，仓库提供 Release-only overlay triplet [`deploy/vcpkg-triplets/x64-windows-static.cmake`](deploy/vcpkg-triplets/x64-windows-static.cmake)（只编 Release，跳过未使用的 Debug），并在编译参数启用 `--clean-after-build`、job 末尾自动清理 `buildtrees/packages/downloads`，只保留 `installed` 与 vcpkg 二进制缓存。首次全量重建仍需要较大的临时空间（约为原双配置的一半），构建完成后占用显著下降。
+> 磁盘：Qt 源码 0.23 GB + 构建树约 5.9 GB + SDK 0.26 GB，峰值约 6.5 GB；应用构建约 0.17 GB。GitHub 标准 Windows runner（约 14 GB 可用磁盘）足够，**无需 NAS / vcpkg / 自托管 runner**。缓存未命中时需完整构建 Qt（4 核 runner 约几十分钟量级）；修改 Qt 版本、编译参数或 runner 工具集时请同步更新缓存 key。
 
 ### 编译环境要求
 
@@ -162,42 +162,38 @@ resources/          ← 替换资源根目录（也支持中文名"资源"）
 |------|----------|
 | Visual Studio | 2022（含 MSVC v14.44 工具集 + Windows SDK 10.0.26100） |
 | CMake | 3.16+ |
-| vcpkg | 最新版，安装 `qtbase[gui,widgets,jpeg,png,network]`（配合 `deploy/vcpkg-triplets` 的 Release-only overlay） |
+| Qt 源码 | 6.8.2 qtbase（脚本自动下载并校验 SHA256） |
+| Ninja | 最新版（Qt configure 使用；GitHub runner 自带） |
 | Inno Setup | 6.x（仅打包安装器时需要） |
-| 磁盘空间 | 首次全量重建预留约 10–15 GB 临时空间（仅 Release；旧双配置约 19 GB+）；构建后自动清理中间产物，常驻仅保留 `installed` 与二进制缓存 |
+| 磁盘空间 | 首次缓存未命中峰值约 6.5–7 GB（GitHub `windows-2022` 14 GB 足够）；缓存命中后不足 2 GB |
 
 ### 当前支持平台
 
 | 平台 | 架构 | 状态 |
 |------|------|------|
-| Windows | x64 | ✅ 可编译（`x64-windows-static` 全静态 triplet） |
-| Windows | ARM64 | ❌ vcpkg 编译 `qtdeclarative` 等依赖存在问题 |
+| Windows | x64 | ✅ 可编译（Release-only 最小静态 Qt SDK，单文件全静态） |
+| Windows | ARM64 | ❌ 静态版仅 x64（ARM64 提供动态版） |
 
 ### 构建产物
 
 | 产物 | 大小 | 说明 |
 |------|------|------|
-| 便携版 EXE | 约 60 MB | 单文件全静态（CRT/ICU 全部链接进 EXE），无需 DLL，解压即用 |
-| 便携版 ZIP | 约 65 MB | 压缩包，含 EXE |
-| 安装器 Setup.exe | 约 40 MB | Inno Setup 打包，安装到 Program Files |
+| 便携版 EXE | 约 38 MB | 单文件全静态（CRT/静态 Qt 全部链接进 EXE），无需 DLL，解压即用 |
+| 便携版 ZIP | 约 55 MB | 压缩包，含 EXE 与安装器 |
+| 安装器 Setup.exe | 约 28 MB | Inno Setup 打包，安装到 Program Files |
 
 ### 本地编译步骤
 
 ```powershell
-# 1. 安装 vcpkg 并编译 Qt 静态库（首次约 1-2 小时；请在仓库外目录执行，避免触发 manifest 模式）
-vcpkg install qtbase[gui,widgets,jpeg,png,network] --triplet x64-windows-static `
-  --overlay-triplets="<仓库路径>/deploy/vcpkg-triplets" --clean-after-build
+# 1. 在 VS 2022 x64 开发者环境（vcvars64.bat）中构建静态 Qt SDK（首次缓存未命中需完整编译 Qt）
+powershell -ExecutionPolicy Bypass -File scripts\build-qt-static-sdk.ps1 -Prefix C:/Qt/6.8.2-static
+#    已有归档时可加：-SourceArchive <qtbase-everywhere-src-6.8.2.tar.xz>
 
-# 已有旧缓存时，可一次性清理中间产物（保留 installed 与二进制缓存）：
-# Remove-Item -Recurse -Force C:\vcpkg\buildtrees,C:\vcpkg\packages,C:\vcpkg\downloads -ErrorAction SilentlyContinue
-
-# 2. 配置 CMake
+# 2. 配置 CMake（静态 Qt SDK）
 cmake -B build-static -S . -G "Visual Studio 17 2022" -T version=14.44 `
-  -DVCPKG_TARGET_TRIPLET=x64-windows-static `
-  -DVCPKG_OVERLAY_TRIPLETS="<仓库路径>/deploy/vcpkg-triplets" `
-  -DVCPKG_INSTALL_OPTIONS=--clean-after-build `
-  -DVCPKG_MANIFEST_MODE=OFF `
-  -DCMAKE_TOOLCHAIN_FILE="C:/vcpkg/scripts/buildsystems/vcpkg.cmake"
+  -DCMAKE_PREFIX_PATH="C:/Qt/6.8.2-static" `
+  -DSTATIC_BUILD=ON `
+  -DCMAKE_COMPILE_WARNING_AS_ERROR=ON
 
 # 3. 编译
 cmake --build build-static --config Release --parallel
@@ -214,7 +210,7 @@ cmake --build build-static --config Release --parallel
 ## 运行环境
 
 - **动态版本**（从 Actions 下载）：需要安装 [Visual C++ 可再发行组件](https://aka.ms/vs/17/release/vc_redist.x64.exe)
-- **静态版本**（本地编译）：无需额外依赖，直接运行
+- **静态版本**（Actions 下载或本地编译）：无需额外依赖，直接运行
 
 ## macOS 安装说明
 
