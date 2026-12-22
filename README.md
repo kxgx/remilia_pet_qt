@@ -143,7 +143,7 @@ resources/          ← 替换资源根目录（也支持中文名"资源"）
 >
 > 磁盘：Qt 源码 + 构建树约 8.1 GB + SDK 0.37 GB，峰值约 8.5 GB；应用构建约 0.17 GB。GitHub 标准 Windows runner（约 14 GB 可用磁盘）足够，**无需 NAS / vcpkg / 自托管 runner**。缓存未命中时需完整构建 Qt（本机 16 线程 844 秒；4 核 runner 约几十分钟量级）；修改 Qt 版本、编译参数或 runner 工具集时请同步更新缓存 key（当前 `qt-static-6.12.1-msvc2022-release-v1`）。
 >
-> Windows 动态版通过 `aqtinstall` 安装 Qt 6.12.1；PyPI 3.3.0 尚不支持 Qt 6.11+ 的仓库结构，CI 固定到上游修复提交 `4c759852`（3.3.1.dev180）。Windows ARM64 使用 `install-qt-action` 的 `aqtsource` 安装同一提交，Qt 架构为 `win64_msvc2022_arm64_cross_compiled`，并按 `windows-11-arm` 当前 VS 2026 使用 `Visual Studio 18 2026` 生成器。
+> Windows 动态版通过 `aqtinstall` 安装 Qt 6.12.1；PyPI 3.3.0 尚不支持 Qt 6.11+ 的仓库结构，CI 固定到上游修复提交 `4c759852`（3.3.1.dev180）。Windows ARM64 使用 `install-qt-action` 的 `aqtsource` 安装同一提交，Qt 架构为 `win64_msvc2022_arm64`（`windows_arm64` 原生包），并按 `windows-11-arm` 当前 VS 2026 使用 `Visual Studio 18 2026` 生成器。
 
 ### 编译环境要求
 
