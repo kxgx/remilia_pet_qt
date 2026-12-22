@@ -206,6 +206,8 @@ cmake --build build-static --config Release --parallel
 
 DMG 安装包使用 ad-hoc 自签名，未经过 Apple 公证。
 
+> 系统要求：Qt 6.12.1 官方 macOS 包（universal2：x86_64 + arm64）要求 **macOS 14.4 或更高版本**；需要支持更旧 macOS 时请使用旧 Qt（如 6.8 LTS）另行构建。
+
 ### 首次打开时的报错
 
 macOS Gatekeeper 会拦截未签名应用，提示：
