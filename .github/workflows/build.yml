@@ -1,4 +1,4 @@
-﻿name: 跨平台构建与发布
+name: 跨平台构建与发布
 
 on:
   push:
@@ -813,10 +813,20 @@ jobs:
           Terminal=false
           EOF
           python3 -c "from PIL import Image; img = Image.open('icon.png'); img.resize((256,256), Image.LANCZOS).save('AppDir/usr/share/icons/hicolor/256x256/apps/remilia-pet.png')"
+          LD_RC=0
           ./linuxdeploy-x86_64.AppImage --appdir AppDir --executable build/蕾米埃尔桌宠_Qt6 \
             --desktop-file AppDir/usr/share/applications/remilia-pet.desktop \
             --icon-file AppDir/usr/share/icons/hicolor/256x256/apps/remilia-pet.png \
-            --plugin qt
+            --plugin qt || LD_RC=$?
+          if [ "$LD_RC" -ne 0 ]; then
+            echo "WARNING: linuxdeploy exited $LD_RC after deploying AppDir (known Ubuntu 26.04 AppRun symlink issue); validating AppDir"
+          fi
+          test -x "AppDir/usr/bin/蕾米埃尔桌宠_Qt6" || { echo "FAIL: app binary missing in AppDir"; exit 1; }
+          test -f "AppDir/usr/bin/qt.conf" || { echo "FAIL: qt.conf missing in AppDir"; exit 1; }
+          if [ ! -e AppDir/AppRun ] && [ ! -L AppDir/AppRun ]; then
+            ln -s "usr/bin/蕾米埃尔桌宠_Qt6" AppDir/AppRun
+          fi
+          ls -l AppDir/AppRun
           mkdir -p AppDir/usr/plugins/platforms
           cp /usr/lib/x86_64-linux-gnu/qt6/plugins/platforms/libqwayland-*.so AppDir/usr/plugins/platforms/ 2>/dev/null; true
           cp -r /usr/lib/x86_64-linux-gnu/qt6/plugins/wayland-shell-integration AppDir/usr/plugins/ 2>/dev/null; true
@@ -991,10 +1001,20 @@ jobs:
           Terminal=false
           EOF
           python3 -c "from PIL import Image; img = Image.open('icon.png'); img.resize((256,256), Image.LANCZOS).save('AppDir/usr/share/icons/hicolor/256x256/apps/remilia-pet.png')"
+          LD_RC=0
           ./linuxdeploy-aarch64.AppImage --appdir AppDir --executable build/蕾米埃尔桌宠_Qt6 \
             --desktop-file AppDir/usr/share/applications/remilia-pet.desktop \
             --icon-file AppDir/usr/share/icons/hicolor/256x256/apps/remilia-pet.png \
-            --plugin qt
+            --plugin qt || LD_RC=$?
+          if [ "$LD_RC" -ne 0 ]; then
+            echo "WARNING: linuxdeploy exited $LD_RC after deploying AppDir (known Ubuntu 26.04 AppRun symlink issue); validating AppDir"
+          fi
+          test -x "AppDir/usr/bin/蕾米埃尔桌宠_Qt6" || { echo "FAIL: app binary missing in AppDir"; exit 1; }
+          test -f "AppDir/usr/bin/qt.conf" || { echo "FAIL: qt.conf missing in AppDir"; exit 1; }
+          if [ ! -e AppDir/AppRun ] && [ ! -L AppDir/AppRun ]; then
+            ln -s "usr/bin/蕾米埃尔桌宠_Qt6" AppDir/AppRun
+          fi
+          ls -l AppDir/AppRun
           mkdir -p AppDir/usr/plugins/platforms
           cp /usr/lib/aarch64-linux-gnu/qt6/plugins/platforms/libqwayland-*.so AppDir/usr/plugins/platforms/ 2>/dev/null; true
           cp -r /usr/lib/aarch64-linux-gnu/qt6/plugins/wayland-shell-integration AppDir/usr/plugins/ 2>/dev/null; true
@@ -1405,7 +1425,7 @@ jobs:
         uses: jurplel/install-qt-action@v4
         with:
           version: '6.12.1'
-          arch: 'win64_msvc2022_arm64_cross_compiled'
+          arch: 'win64_msvc2022_arm64'
           aqtsource: 'git+https://github.com/miurahr/aqtinstall.git@4c759852b1108cc801d8e24979136b895b5155d4'
           cache: 'true'
       - name: 配置 CMake
