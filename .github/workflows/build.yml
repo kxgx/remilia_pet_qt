@@ -1,4 +1,4 @@
-name: 跨平台构建与发布
+﻿name: 跨平台构建与发布
 
 on:
   push:
@@ -820,6 +820,7 @@ jobs:
           echo "OK: working tree clean after build"
       - name: 打包 .deb + .rpm + tar.gz
         run: |
+          set -x
           wget -q https://github.com/linuxdeploy/linuxdeploy/releases/download/continuous/linuxdeploy-x86_64.AppImage
           wget -q https://github.com/linuxdeploy/linuxdeploy-plugin-qt/releases/download/continuous/linuxdeploy-plugin-qt-x86_64.AppImage
           chmod +x linuxdeploy*.AppImage
@@ -1008,6 +1009,7 @@ jobs:
         run: cmake --build build --parallel
       - name: 打包 .deb + .rpm + tar.gz
         run: |
+          set -x
           wget -q https://github.com/linuxdeploy/linuxdeploy/releases/download/continuous/linuxdeploy-aarch64.AppImage
           wget -q https://github.com/linuxdeploy/linuxdeploy-plugin-qt/releases/download/continuous/linuxdeploy-plugin-qt-aarch64.AppImage
           chmod +x linuxdeploy*.AppImage

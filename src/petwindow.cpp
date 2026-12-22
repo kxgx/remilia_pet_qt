@@ -54,7 +54,7 @@ static DesktopPet *s_keyPet = nullptr;
 #ifdef Q_OS_WIN
 #include <windows.h>
 #endif
-#ifdef Q_OS_MAC
+#ifdef Q_OS_MACOS
 #include <objc/objc.h>
 #include <objc/message.h>
 #include <CoreGraphics/CoreGraphics.h>
@@ -921,7 +921,7 @@ class AuthorWindow : public QWidget
 
 DesktopPet::DesktopPet(QWidget *parent) : QLabel(parent)
 {
-#ifdef Q_OS_MAC
+#ifdef Q_OS_MACOS
     // Qt::Tool on macOS causes transparent frameless windows to disappear when
     // mouse transparency is enabled. Qt::Dialog avoids this issue.
     setWindowFlags(Qt::FramelessWindowHint | Qt::WindowStaysOnTopHint | Qt::Dialog);
@@ -2100,7 +2100,7 @@ void DesktopPet::applyMouseTransparent()
     else
         SetWindowLong(hwnd, GWL_EXSTYLE, exStyle & ~WS_EX_TRANSPARENT);
     SetWindowPos(hwnd, NULL, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_FRAMECHANGED);
-#elif defined(Q_OS_MAC)
+#elif defined(Q_OS_MACOS)
     {
         QWindow *win = windowHandle();
         if (win)
@@ -2139,7 +2139,7 @@ void DesktopPet::applyStayOnTop()
 #ifdef Q_OS_WIN
     HWND hwnd = reinterpret_cast<HWND>(winId());
     SetWindowPos(hwnd, m_stayOnTop ? HWND_TOPMOST : HWND_NOTOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
-#elif defined(Q_OS_MAC)
+#elif defined(Q_OS_MACOS)
     {
         void *nsview = reinterpret_cast<void *>(winId());
         if (nsview)
