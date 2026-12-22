@@ -2091,6 +2091,8 @@ void DesktopPet::pollGamepadState()
         return;
     }
     m_gamepadAnnounceChecked = true;
+    if (st.pending)
+        return; // DI 候选存在但尚未产生输入：不显示 UI、不当作断开（保留提示气泡等待计时）
     if (!m_gamepadWindow)
         m_gamepadWindow = new GamepadWindow(this, m_scale, m_stayOnTop || m_keyDisplayOnTop);
     if (!m_gamepadKeyWindow)

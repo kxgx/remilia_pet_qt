@@ -9,6 +9,8 @@
 #include <QTimer>
 #include "mediainfo.h"
 
+class QShowEvent;
+class QHideEvent;
 class DesktopPet;
 
 class MusicWindow : public QWidget
@@ -22,6 +24,8 @@ class MusicWindow : public QWidget
 
     protected:
     void paintEvent(QPaintEvent *) override;
+    void showEvent(QShowEvent *event) override;
+    void hideEvent(QHideEvent *event) override;
 
     private:
     void positionNearPet();
@@ -44,7 +48,7 @@ class MusicWindow : public QWidget
     QLabel *m_barFill = nullptr;
 
     // 标题跑马灯状态：标题或标签宽度变化才重置，滚动由定时器独立推进，
-    // 不受 800ms 信息刷新打断
+    // 不受 800ms 信息刷新打断；隐藏时停表、再次显示续播（showEvent/hideEvent）
     QTimer *m_scrollTimer = nullptr;
     bool m_scrolling = false;
     QString m_scrollBase;   // 原始标题

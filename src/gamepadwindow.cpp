@@ -317,10 +317,15 @@ void GamepadKeyWindow::showState(const GamepadState &state)
         }
         return;
     }
-    // 连接瞬间：仅此一次显示"手柄已连接"（松开按键不再重复弹出）
+    // 连接瞬间：仅此一次显示"手柄已连接"（松开按键不再重复弹出）。
+    // m_state 只记连接信息、按键保持全 false：若连接时已有键按住，下一轮轮询即可
+    // 检测到 changed 并切换为键名文本，不会因首帧被 m_state 记下而吞掉按键。
     if (!m_state.connected)
     {
-        m_state = state;
+        m_state = GamepadState();
+        m_state.connected = true;
+        m_state.controllerIndex = state.controllerIndex;
+        m_state.isXInput = state.isXInput;
         showConnectedNotice();
         return;
     }
@@ -354,6 +359,7 @@ void GamepadKeyWindow::showDisconnectedNotice()
     show();
     raise();
     m_hideTimer->start();
+    m_pet->updateSideWindowPositions(); // 音乐窗等立即避开"手柄未连接"气泡
 }
 
 void GamepadKeyWindow::showConnectedNotice()

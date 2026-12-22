@@ -1,6 +1,7 @@
 // mediainfo_win.cpp — Windows SMTC（系统媒体传输控制）当前播放信息轮询（实验性功能：音乐信息显示）
 // 零新依赖：C++/WinRT 投影头文件由 Windows SDK 自带（cppwinrt/winrt/windows.media.control.h），
-// 仅链接系统库 combase.lib。后台线程每 800ms 轮询当前会话，结果写入互斥锁保护的快照，
+// 仅链接系统库 windowsapp.lib（WinRT 总括库）与 ole32.lib（SDK 不单独分发 combase.lib，见 CMakeLists.txt）。
+// 后台线程每 800ms 轮询当前会话，结果写入互斥锁保护的快照，
 // UI 线程按需取快照——WinRT 异步接口在 C++17 下用阻塞 get() 驱动（无协程）。
 #include "mediainfo.h"
 
@@ -45,6 +46,8 @@ QString hstr(const winrt::hstring &h)
 // 专辑封面：IRandomAccessStreamReference → 字节流 → QImage
 QImage readCover(const IRandomAccessStreamReference &thumbRef)
 {
+    if (!thumbRef)
+        return QImage(); // 无封面引用（部分播放器/会话 Thumbnail 为空）：直接返回空图
     try
     {
         auto stream = thumbRef.OpenReadAsync().get();
@@ -72,11 +75,12 @@ QImage readCover(const IRandomAccessStreamReference &thumbRef)
 
 void pollOnce(GlobalSystemMediaTransportControlsSessionManager &manager, MediaInfoSnapshot &snap)
 {
+    if (!manager)
+        return; // 管理器未创建：本轮跳过（保持空快照），不访问空 WinRT 对象
     try
     {
         GlobalSystemMediaTransportControlsSession session{nullptr};
-        if (manager)
-            session = manager.GetCurrentSession();
+        session = manager.GetCurrentSession();
         if (!session)
         {
             // 部分播放器有会话但未注册为"当前"：回退取第一个会话
@@ -85,7 +89,12 @@ void pollOnce(GlobalSystemMediaTransportControlsSessionManager &manager, MediaIn
                 session = sessions.GetAt(0);
         }
         if (!session)
+        {
+            // 无媒体会话：清空封面键，避免同曲恢复播放后 key 仍命中空快照而永久无封面
+            QMutexLocker locker(&s_mutex);
+            s_coverKey.clear();
             return; // 无媒体会话 → hasSession 保持 false
+        }
 
         snap.hasSession = true;
         auto info = session.GetPlaybackInfo();
@@ -103,20 +112,28 @@ void pollOnce(GlobalSystemMediaTransportControlsSessionManager &manager, MediaIn
             snap.title = hstr(props.Title());
             snap.artist = hstr(props.Artist());
             snap.album = hstr(props.AlbumTitle());
-            // 封面只随曲目切换重取，避免每轮都解码整张图
+            // 封面只随曲目切换重取，避免每轮都解码整张图。
+            // 仅当 key 与已成功取图的 s_coverKey 相同且快照封面非空才沿用；key 变化不沿用上一首封面；
+            // 取图失败不更新 s_coverKey，下一轮自动重试（A→无封面曲→A 时也因快照为空而重取）。
             const QString key = snap.title + QLatin1Char('\n') + snap.artist;
             bool mustFetch = false;
             {
                 QMutexLocker locker(&s_mutex);
-                snap.cover = s_snap.cover; // 默认沿用上一张封面
-                if (key != s_coverKey)
-                {
-                    s_coverKey = key;
+                if (key == s_coverKey && !s_snap.cover.isNull())
+                    snap.cover = s_snap.cover;
+                else
                     mustFetch = true;
-                }
             }
             if (mustFetch)
-                snap.cover = readCover(props.Thumbnail());
+            {
+                const QImage cover = readCover(props.Thumbnail());
+                if (!cover.isNull())
+                {
+                    snap.cover = cover;
+                    QMutexLocker locker(&s_mutex);
+                    s_coverKey = key; // 仅在成功取到非空封面后记 key（与 s_snap.cover 同锁保护）
+                }
+            }
         }
     }
     catch (...)

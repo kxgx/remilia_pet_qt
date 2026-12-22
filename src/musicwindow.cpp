@@ -11,7 +11,9 @@
 #include <QPixmap>
 #include <QScreen>
 #include <QGuiApplication>
+#include <QHideEvent>
 #include <QPointer>
+#include <QShowEvent>
 
 namespace
 {
@@ -65,7 +67,7 @@ void MusicWindow::updateScaleAndPosition(float scale)
 {
     m_scale = scale;
     const int w = qMax(200, static_cast<int>(kWinW * scale));
-    const int h = qMax(80, static_cast<int>(kWinH * scale));
+    const int h = qMax(84, static_cast<int>(kWinH * scale));
     const int cover = qMax(48, static_cast<int>(88 * scale));
     setFixedSize(w, h);
     m_cover->setGeometry(10, (h - cover) / 2, cover, cover);
@@ -78,9 +80,12 @@ void MusicWindow::updateScaleAndPosition(float scale)
     m_title->setStyleSheet(QString("color:#FF8DA1;font-weight:bold;font-size:%1px;background:transparent;").arg(titleFs));
     m_artist->setGeometry(x0, 8 + titleFs + 8, colW, artistFs + 6);
     m_artist->setStyleSheet(QString("color:#E8E8E8;font-size:%1px;background:transparent;").arg(artistFs));
-    m_status->setGeometry(x0, h - 34, colW / 2, statusFs + 6);
+    // 状态行基准 y=h-38（h=84 最小高度与 scale=1 时），底部与进度条（h-18）留 2px 以上间距；
+    // 大缩放时 statusFs 增大，按增量上移，避免固定偏移压到进度条或超出窗口底边
+    const int statusY = h - 38 - qMax(0, statusFs - 12);
+    m_status->setGeometry(x0, statusY, colW / 2, statusFs + 6);
     m_status->setStyleSheet(QString("color:#FF8DA1;font-weight:bold;font-size:%1px;background:transparent;").arg(statusFs));
-    m_time->setGeometry(x0 + colW / 2, h - 34, colW / 2, statusFs + 6);
+    m_time->setGeometry(x0 + colW / 2, statusY, colW / 2, statusFs + 6);
     m_time->setStyleSheet(QString("color:#9A9A9A;font-size:%1px;background:transparent;").arg(statusFs));
     m_time->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
     m_barBg->setGeometry(x0, h - 18, colW, 8);
@@ -88,6 +93,23 @@ void MusicWindow::updateScaleAndPosition(float scale)
     m_coverCacheKey = -1; // 尺寸变化：强制重缩放封面
     rebuildLayout();
     positionNearPet();
+}
+
+void MusicWindow::showEvent(QShowEvent *event)
+{
+    QWidget::showEvent(event);
+    // 隐藏期间跑马灯定时器已停：再次显示时恢复，保留 base/offset/hold 从上次位置继续滚动。
+    // pollMediaInfo 先 updateInfo 再 show；同标题同宽度时 rebuildLayout 不会重新 start，此处兜底。
+    if (m_scrolling && !m_scrollTimer->isActive())
+        m_scrollTimer->start();
+}
+
+void MusicWindow::hideEvent(QHideEvent *event)
+{
+    // 隐藏时停掉 60ms 跑马灯定时器（pollMediaInfo 仅 hide 时不再后台空转），
+    // 滚动状态（base/offset/hold）保留，供再次显示时续播
+    m_scrollTimer->stop();
+    QWidget::hideEvent(event);
 }
 
 void MusicWindow::positionNearPet()
@@ -273,7 +295,9 @@ void MusicWindow::rebuildLayout()
         m_scrollOffset = 0;
         m_scrollHold = 15; // 开头停留约 0.9s
         m_scrolling = true;
-        m_scrollTimer->start();
+        // 隐藏期间不启动定时器（如初始 show 前先 updateInfo），由 showEvent 兜底启动
+        if (isVisible())
+            m_scrollTimer->start();
         m_title->setText(scrollWindow(fm, m_scrollOffset));
     }
     const QString artistLine = m_snap.artist + (m_snap.album.isEmpty() ? QString() : QStringLiteral(" \u2014 ") + m_snap.album);
@@ -289,7 +313,8 @@ void MusicWindow::rebuildLayout()
     if (m_snap.durationSec > 0.5 && bw > 0)
     {
         const double frac = qBound(0.0, m_snap.positionSec / m_snap.durationSec, 1.0);
-        fw = qMax(6, static_cast<int>(bw * frac));
+        if (frac > 0.0)
+            fw = qMax(6, static_cast<int>(bw * frac)); // positionSec=0 时保持 0，不画 6px 填充
     }
     m_barFill->setGeometry(0, 0, fw, m_barBg->height());
     m_barFill->setStyleSheet(fw > 0 ? "background:#FF8DA1;border-radius:4px;" : "background:transparent;");

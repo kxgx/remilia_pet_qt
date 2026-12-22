@@ -40,12 +40,14 @@ struct GamepadState
     int controllerIndex = -1; // 当前手柄编号（XInput: 0..3；DirectInput: -2 表示 DI 设备）
     bool isXInput = true;     // 当前输入来源：XInput 或 DirectInput
     bool connected = false;   // 是否检测到可用手柄
+    bool pending = false;     // DI 候选设备存在但尚未产生输入（不显示 UI、不当作断开）
 };
 
 // 初始化后端（加载 XInput DLL、创建 DirectInput 设备）。返回是否有可用后端。
 bool initGamepad();
 void shutdownGamepad();
-// 轮询一次当前按键状态。成功读到手柄状态返回 true（out.connected 表示手柄是否存在），
+// 轮询一次当前按键状态。成功读到手柄状态返回 true（out.connected 表示手柄是否存在；
+// out.pending=true 表示 DI 候选存在但尚未产生输入：不显示 UI、不当作断开，仍返回 true）。
 // 无可用手柄/后端时返回 false。
 bool pollGamepad(GamepadState &out);
 
