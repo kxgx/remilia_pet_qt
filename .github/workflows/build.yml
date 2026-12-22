@@ -1149,10 +1149,15 @@ jobs:
             if (Select-String -Path C:/remilia_build/static/CMakeCache.txt -Pattern 'x64-windows-static-md' -Quiet) {
               Write-Host "old static-md cache detected, clearing build dir"
               Remove-Item -Recurse -Force C:/remilia_build/static
+            } elseif (-not (Select-String -Path C:/remilia_build/static/CMakeCache.txt -Pattern 'VCPKG_OVERLAY_TRIPLETS' -Quiet)) {
+              Write-Host "old build cache without Release-only vcpkg overlay detected, clearing build dir"
+              Remove-Item -Recurse -Force C:/remilia_build/static
             }
           }
           cmake -B C:/remilia_build/static -S . -G "Visual Studio 17 2022" -T version=14.44 `
             -DVCPKG_TARGET_TRIPLET=x64-windows-static `
+            -DVCPKG_OVERLAY_TRIPLETS="$env:GITHUB_WORKSPACE/deploy/vcpkg-triplets" `
+            -DVCPKG_INSTALL_OPTIONS=--clean-after-build `
             -DCMAKE_TOOLCHAIN_FILE="C:/vcpkg/scripts/buildsystems/vcpkg.cmake"
 
       - name: 编译
@@ -1201,6 +1206,18 @@ jobs:
         with:
           name: RemiliaPet_Qt6-win-x64-static
           path: dist-static/
+
+      - name: 清理 vcpkg 中间产物（保留 installed 与二进制缓存）
+        if: always()
+        run: |
+          # Release-only overlay + --clean-after-build keep buildtrees/packages/downloads small;
+          # this also clears leftovers from older runs while keeping installed/ and binary cache.
+          foreach ($p in @('C:\vcpkg\buildtrees', 'C:\vcpkg\packages', 'C:\vcpkg\downloads')) {
+            if (Test-Path $p) {
+              Get-ChildItem -LiteralPath $p -Force -ErrorAction SilentlyContinue | Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
+              Write-Host "Cleaned $p"
+            }
+          }
 
   # ===================================================================
   # Release - 动态版
