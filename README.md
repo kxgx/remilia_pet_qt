@@ -3,7 +3,7 @@
 > ⚠️ **本分支（`dev`）为实验功能分支**：在手柄键位显示 + 音乐信息显示基础上开发，
 > **实验功能仅支持 Windows**（XInput/DirectInput 手柄轮询、系统媒体控制 SMTC）。
 > macOS / Linux / FreeBSD 可正常编译运行（实验功能为空实现），但无手柄/音乐显示。
-> 稳定版在 `master` 分支；本分支的推送不触发 CI（build.yml 仅 master/tag/PR 触发）。
+> 稳定版在 `master` 分支；本分支推送不触发 CI（build.yml 仅 master、`v*` tag、PR 触发）。
 
 基于 Qt6 的桌面宠物程序，支持 GIF 动画播放、抽卡、随机画画、闹钟计时等功能。
 
@@ -24,7 +24,7 @@
 
 | 平台 | 产物 | 说明 |
 |------|------|------|
-| Windows x64 | 动态 zip / 静态 Setup / 静态便携 zip | 动态版需 [VC++ 可再发行组件](https://aka.ms/vs/17/release/vc_redist.x64.exe)；静态版无需额外依赖 |
+| Windows | x64：动态 zip / 静态 Setup / 静态便携 zip；ARM64：动态 zip | 动态版需 VC++ 可再发行组件（[x64](https://aka.ms/vs/17/release/vc_redist.x64.exe) / [ARM64](https://aka.ms/vs/17/release/vc_redist.arm64.exe)）；静态版仅 x64、无需额外依赖 |
 | macOS | `.dmg`（x86_64 / arm64） | 要求 macOS 14.4+；首次打开见 [安装说明](docs/安装说明.md#macos-安装说明) |
 | Linux | `.deb` / `.rpm` / `.tar.gz`（x64 / arm64） | 安装与系统要求见 [安装说明](docs/安装说明.md#linux-安装说明) |
 
