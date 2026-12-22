@@ -1,18 +1,18 @@
-# Builds a minimal Release-only static Qt 6.8.2 SDK for Windows x64 (MSVC, /MT).
+# Builds a minimal Release-only static Qt 6.12.1 SDK for Windows x64 (MSVC, /MT).
 # Used by the GitHub-hosted static CI job (cache miss) and local static builds.
 # ASCII only: Windows PowerShell 5.1 reads BOM-less scripts as ANSI.
 param(
-    [string]$Prefix = 'C:/Qt/6.8.2-static',
+    [string]$Prefix = 'C:/Qt/6.12.1-static',
     [string]$WorkDir = 'C:/qt-static-build',
     [string]$SourceArchive = ''
 )
 
 $ErrorActionPreference = 'Stop'
-$QtVersion = '6.8.2'
-$Sha256 = '012043ce6d411e6e8a91fdc4e05e6bedcfa10fcb1347d3c33908f7fdd10dfe05'
+$QtVersion = '6.12.1'
+$Sha256 = 'cd837bb9fd631e20439a04eaa0c2f252f19ad92fdf5adf10229d0fbc2fab2d53'
 $Urls = @(
-    'https://download.qt.io/archive/qt/6.8/6.8.2/submodules/qtbase-everywhere-src-6.8.2.tar.xz',
-    'https://mirrors.tuna.tsinghua.edu.cn/qt/archive/qt/6.8/6.8.2/submodules/qtbase-everywhere-src-6.8.2.tar.xz'
+    'https://download.qt.io/archive/qt/6.12/6.12.1/submodules/qtbase-everywhere-src-6.12.1.tar.xz',
+    'https://mirrors.tuna.tsinghua.edu.cn/qt/archive/qt/6.12/6.12.1/submodules/qtbase-everywhere-src-6.12.1.tar.xz'
 )
 
 if (Test-Path (Join-Path $Prefix 'lib/cmake/Qt6/Qt6Config.cmake')) {
@@ -29,7 +29,7 @@ if (-not (Get-Command tar.exe -ErrorAction SilentlyContinue)) { throw 'tar.exe n
 
 $started = Get-Date
 New-Item -ItemType Directory -Force -Path $WorkDir | Out-Null
-$archive = Join-Path $WorkDir 'qtbase-everywhere-src-6.8.2.tar.xz'
+$archive = Join-Path $WorkDir 'qtbase-everywhere-src-6.12.1.tar.xz'
 
 if ($SourceArchive) {
     if (-not (Test-Path $SourceArchive)) { throw "SourceArchive not found: $SourceArchive" }

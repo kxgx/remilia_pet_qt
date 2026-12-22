@@ -113,11 +113,11 @@ resources/          ← 替换资源根目录（也支持中文名"资源"）
 
 | 平台 | 架构 | Runner | 说明 |
 |------|------|--------|------|
-| Windows | x64 | windows-2022 | aqtinstall Qt 6.8.2 动态版 + 源码构建 Release-only 静态 Qt SDK（Actions 缓存）的静态版 |
+| Windows | x64 | windows-2022 | aqtinstall Qt 6.12.1 动态版 + 源码构建 Release-only 静态 Qt SDK（Actions 缓存）的静态版 |
 | Windows | ARM64 | windows-11-arm | install-qt-action（自动处理宿主工具依赖） |
 | macOS | x64 (Intel) | macos-26-intel | Homebrew Qt |
 | macOS | ARM64 | macos-latest | Homebrew Qt |
-| Linux | x86_64 / ARM64 | ubuntu-latest / ubuntu-24.04-arm | apt Qt；dpkg-deb + alien 打包 deb/rpm + 便携 tar.gz |
+| Linux | x86_64 / ARM64 | ubuntu-latest / ubuntu-26.04-arm | apt Qt；dpkg-deb + alien 打包 deb/rpm + 便携 tar.gz |
 | Linux 15 发行版矩阵 | x86_64 / ARM64 | 容器内编译检查 | Debian stable/testing、Fedora latest/rawhide、openSUSE Tumbleweed、Arch、Ubuntu latest/devel（仅编译检查，不打包） |
 | FreeBSD | x86_64 | vmactions VM | pkg Qt，编译检查 |
 
@@ -138,9 +138,11 @@ resources/          ← 替换资源根目录（也支持中文名"资源"）
 
 ## 静态编译版本
 
-> 单文件全静态 EXE 保留。静态版直接在 GitHub 托管 `windows-2022` 上编译：首次（或缓存失效时）由 [`scripts/build-qt-static-sdk.ps1`](scripts/build-qt-static-sdk.ps1) 用 Release-only + 静态 CRT（`-static -static-runtime`）构建最小 Qt 6.8.2 静态 SDK（仅 qtbase，自带 zlib/png/jpeg/freetype/harfbuzz/pcre，关闭 OpenSSL/zstd），安装前缀约 0.26 GB 存入 Actions cache；之后恢复缓存，只编译应用。
+> 单文件全静态 EXE 保留。静态版直接在 GitHub 托管 `windows-2022` 上编译：首次（或缓存失效时）由 [`scripts/build-qt-static-sdk.ps1`](scripts/build-qt-static-sdk.ps1) 用 Release-only + 静态 CRT（`-static -static-runtime`）构建最小 Qt 6.12.1 静态 SDK（仅 qtbase，自带 zlib/png/jpeg/freetype/harfbuzz/pcre，关闭 OpenSSL/zstd），安装前缀约 0.37 GB 存入 Actions cache；之后恢复缓存，只编译应用。
 >
-> 磁盘：Qt 源码 0.23 GB + 构建树约 5.9 GB + SDK 0.26 GB，峰值约 6.5 GB；应用构建约 0.17 GB。GitHub 标准 Windows runner（约 14 GB 可用磁盘）足够，**无需 NAS / vcpkg / 自托管 runner**。缓存未命中时需完整构建 Qt（4 核 runner 约几十分钟量级）；修改 Qt 版本、编译参数或 runner 工具集时请同步更新缓存 key。
+> 磁盘：Qt 源码 + 构建树约 8.1 GB + SDK 0.37 GB，峰值约 8.5 GB；应用构建约 0.17 GB。GitHub 标准 Windows runner（约 14 GB 可用磁盘）足够，**无需 NAS / vcpkg / 自托管 runner**。缓存未命中时需完整构建 Qt（本机 16 线程 844 秒；4 核 runner 约几十分钟量级）；修改 Qt 版本、编译参数或 runner 工具集时请同步更新缓存 key（当前 `qt-static-6.12.1-msvc2022-release-v1`）。
+>
+> Windows 动态版通过 `aqtinstall` 安装 Qt 6.12.1；PyPI 3.3.0 尚不支持 Qt 6.11+ 的仓库结构，CI 固定到上游修复提交 `4c759852`（3.3.1.dev180）。Windows ARM64 使用 `install-qt-action` 的 `aqtsource` 安装同一提交，Qt 架构为 `win64_msvc2022_arm64_cross_compiled`，并按 `windows-11-arm` 当前 VS 2026 使用 `Visual Studio 18 2026` 生成器。
 
 ### 编译环境要求
 
@@ -148,10 +150,10 @@ resources/          ← 替换资源根目录（也支持中文名"资源"）
 |------|----------|
 | Visual Studio | 2022（含 MSVC v14.44 工具集 + Windows SDK 10.0.26100） |
 | CMake | 3.16+ |
-| Qt 源码 | 6.8.2 qtbase（脚本自动下载并校验 SHA256） |
+| Qt 源码 | 6.12.1 qtbase（脚本自动下载并校验 SHA256） |
 | Ninja | 最新版（Qt configure 使用；GitHub runner 自带） |
-| Inno Setup | 6.x（仅打包安装器时需要） |
-| 磁盘空间 | 首次缓存未命中峰值约 6.5–7 GB（GitHub `windows-2022` 14 GB 足够）；缓存命中后不足 2 GB |
+| Inno Setup | 7.1.1（CI 固定安装；6.7.1 兼容；仅打包安装器时需要） |
+| 磁盘空间 | 首次缓存未命中峰值约 8.5–9 GB（GitHub `windows-2022` 14 GB 足够）；缓存命中后不足 2 GB |
 
 ### 当前支持平台
 
@@ -164,20 +166,20 @@ resources/          ← 替换资源根目录（也支持中文名"资源"）
 
 | 产物 | 大小 | 说明 |
 |------|------|------|
-| 便携版 EXE | 约 38 MB | 单文件全静态（CRT/静态 Qt 全部链接进 EXE），无需 DLL，解压即用 |
-| 便携版 ZIP | 约 55 MB | 压缩包，含 EXE 与安装器 |
+| 便携版 EXE | 约 42 MB | 单文件全静态（CRT/静态 Qt 全部链接进 EXE），无需 DLL，解压即用 |
+| 便携版 ZIP | 约 58 MB | 压缩包，含 EXE 与安装器 |
 | 安装器 Setup.exe | 约 28 MB | Inno Setup 打包，安装到 Program Files |
 
 ### 本地编译步骤
 
 ```powershell
 # 1. 在 VS 2022 x64 开发者环境（vcvars64.bat）中构建静态 Qt SDK（首次缓存未命中需完整编译 Qt）
-powershell -ExecutionPolicy Bypass -File scripts\build-qt-static-sdk.ps1 -Prefix C:/Qt/6.8.2-static
-#    已有归档时可加：-SourceArchive <qtbase-everywhere-src-6.8.2.tar.xz>
+powershell -ExecutionPolicy Bypass -File scripts\build-qt-static-sdk.ps1 -Prefix C:/Qt/6.12.1-static
+#    已有归档时可加：-SourceArchive <qtbase-everywhere-src-6.12.1.tar.xz>
 
 # 2. 配置 CMake（静态 Qt SDK）
 cmake -B build-static -S . -G "Visual Studio 17 2022" -T version=14.44 `
-  -DCMAKE_PREFIX_PATH="C:/Qt/6.8.2-static" `
+  -DCMAKE_PREFIX_PATH="C:/Qt/6.12.1-static" `
   -DSTATIC_BUILD=ON `
   -DCMAKE_COMPILE_WARNING_AS_ERROR=ON
 
@@ -185,7 +187,11 @@ cmake -B build-static -S . -G "Visual Studio 17 2022" -T version=14.44 `
 cmake --build build-static --config Release --parallel
 
 # 4. （可选）打包安装器
-& "C:\Program Files (x86)\Inno Setup 6\iscc.exe" /DBuildDir="build-static\Release" installer.iss
+#    Inno Setup 7.1.1 默认安装示例（6.7.1 亦兼容；按实际 iscc.exe 路径调整）
+& "C:\Program Files\Inno Setup 7\ISCC.exe" /DBuildDir="build-static\Release" installer.iss
+#    无管理员权限时可安装到用户目录（CI 同款）：
+#    & innosetup-7.1.1-x64.exe /VERYSILENT /CURRENTUSER /SUPPRESSMSGBOXES /DIR="$env:LOCALAPPDATA\InnoSetup7" /NOICONS /NORESTART
+#    然后 & "$env:LOCALAPPDATA\InnoSetup7\ISCC.exe" /DBuildDir="build-static\Release" installer.iss
 ```
 
 构建输出在 `build-static/Release/` 目录，Inno Setup 安装器输出在 `Output/`。

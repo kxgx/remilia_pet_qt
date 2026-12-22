@@ -26,12 +26,12 @@ permissions:
 jobs:
 
   checks:
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-latest
     # 供编译矩阵按需跳过：仅 .md/工作流/打包清单等非代码变更时输出 code=false
     outputs:
       code: ${{ steps.codechange.outputs.code }}
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
       - name: 0. 检测代码变更（非代码变更时编译矩阵按需跳过）
@@ -214,10 +214,22 @@ jobs:
           grep -q 'brew untap aws/tap' /tmp/bld.yml || { echo "FAIL: build.yml missing brew untap aws/tap"; exit 1; }
           echo "OK: aws/tap untap present"
 
-      - name: 26. 检查 actions/* 官方版本 >= v5
+      - name: 26. 检查 actions/* 官方版本为当前最新大版本
         run: |
-          if grep -qrE '(^|[^a-zA-Z])actions/[^@]+@v[1-4]\b' .github/workflows/; then echo "FAIL: actions/* version < v5 found"; grep -rnE '(^|[^a-zA-Z])actions/[^@]+@v[1-4]\b' .github/workflows/; exit 1; fi
-          echo "OK: all actions/* >= v5"
+          FAIL=0
+          check_old() {
+            local pat="$1" desc="$2"
+            if grep -qrE "$pat" .github/workflows/; then echo "FAIL: $desc"; grep -rnE "$pat" .github/workflows/; FAIL=1; fi
+          }
+          check_old 'actions/checkout@v([1-6])(\.[0-9]+)*\b' 'actions/checkout must be >= v7'
+          check_old 'actions/upload-artifact@v([1-6])(\.[0-9]+)*\b' 'actions/upload-artifact must be >= v7'
+          check_old 'actions/download-artifact@v([1-7])(\.[0-9]+)*\b' 'actions/download-artifact must be >= v8'
+          check_old 'actions/cache/(restore|save)@v([1-5])(\.[0-9]+)*\b' 'actions/cache restore/save must be >= v6'
+          for pair in 'actions/checkout@v7' 'actions/upload-artifact@v7' 'actions/download-artifact@v8' 'actions/cache/restore@v6' 'actions/cache/save@v6'; do
+            grep -rq "$pair" .github/workflows/ || { echo "FAIL: expected latest action $pair"; FAIL=1; }
+          done
+          if [ "$FAIL" = "1" ]; then exit 1; fi
+          echo "OK: official actions at current latest majors (checkout v7 / upload-artifact v7 / download-artifact v8 / cache v6)"
 
       # ============================================================
       # 五、发布策略（#27-29）+ Unicode 字符码表（#30）
@@ -571,7 +583,7 @@ jobs:
       # ============================================================
       - name: 52. 检查 clang-format 代码风格
         run: |
-          pip install clang-format==20.1.0
+          pip install clang-format==23.1.8
           FILES=$(find src \( -name '*.cpp' -o -name '*.h' \) | grep -v miniaudio)
           clang-format --dry-run --Werror $FILES || { echo "FAIL: code not formatted — run clang-format -i src/*.cpp src/*.h (except miniaudio.h)"; exit 1; }
           echo "OK: clang-format style clean"
@@ -585,7 +597,7 @@ jobs:
           grep -q 'actions/cache/restore@v' /tmp/st.txt && grep -q 'actions/cache/save@v' /tmp/st.txt || { echo "FAIL: static job must restore/save the Qt SDK cache"; exit 1; }
           grep -q -- '-static -static-runtime' scripts/build-qt-static-sdk.ps1 || { echo "FAIL: Qt SDK must use -static -static-runtime (single EXE, no VC runtime DLL)"; exit 1; }
           grep -q 'DSTATIC_BUILD=ON' /tmp/st.txt || { echo "FAIL: static app build must set -DSTATIC_BUILD=ON"; exit 1; }
-          grep -q 'CMAKE_PREFIX_PATH="C:/Qt/6.8.2-static"' /tmp/st.txt || { echo "FAIL: static app build must use cached C:/Qt/6.8.2-static SDK"; exit 1; }
+          grep -q 'CMAKE_PREFIX_PATH="C:/Qt/6.12.1-static"' /tmp/st.txt || { echo "FAIL: static app build must use cached C:/Qt/6.12.1-static SDK"; exit 1; }
           echo "OK: GitHub-hosted static job with cached Release-only static Qt SDK (single EXE, no runtime deps)"
 
       - name: 汇总
@@ -602,7 +614,7 @@ jobs:
     permissions:
       contents: read
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
       # 说明：Unclecheng-li/DeepSec@main 的 composite action 内部 setup-node 缓存
       # 路径解析失败（上游 bug，任何仓库都会挂），这里直接调用 v0.2.0 发布 wheel 的 CLI。
       - name: DeepSec Shield 安全审查（CLI）
@@ -628,27 +640,28 @@ jobs:
       actions: write
       contents: read
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
       - name: 通过 aqtinstall 安装 Qt6
         run: |
-          pip install aqtinstall
-          aqt install-qt windows desktop 6.8.2 win64_msvc2022_64 -m qtmultimedia -O C:/Qt
+          # PyPI aqtinstall 3.3.0 (2025-06) cannot install Qt 6.11+ repos; pin unreleased git commit with Qt 6.12 support (issue #1048).
+          pip install "git+https://github.com/miurahr/aqtinstall.git@4c759852b1108cc801d8e24979136b895b5155d4"
+          aqt install-qt windows desktop 6.12.1 win64_msvc2022_64 -m qtmultimedia -O C:/Qt
       - name: 配置 CMake
         run: |
           cmake -B build -S . -G "Visual Studio 17 2022" `
-            -DCMAKE_PREFIX_PATH="C:/Qt/6.8.2/msvc2022_64" `
+            -DCMAKE_PREFIX_PATH="C:/Qt/6.12.1/msvc2022_64" `
             -DCMAKE_COMPILE_WARNING_AS_ERROR=ON
       - name: 编译
         run: cmake --build build --config Release --parallel
       - name: 部署 Qt 动态库
         run: |
-          C:/Qt/6.8.2/msvc2022_64/bin/windeployqt build/Release/蕾米埃尔桌宠_Qt6.exe --release --no-translations
+          C:/Qt/6.12.1/msvc2022_64/bin/windeployqt build/Release/蕾米埃尔桌宠_Qt6.exe --release --no-translations
       - name: 打包 zip
         run: |
           New-Item -ItemType Directory -Force -Path dist
           Compress-Archive -Path build/Release/* -DestinationPath dist/RemiliaPet_Qt6-win-x64.zip
       - name: 上传构件
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@v7
         with:
           name: RemiliaPet_Qt6-win-x64
           path: dist/
@@ -666,7 +679,7 @@ jobs:
       actions: write
       contents: read
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
       - name: 通过 Homebrew 安装 Qt6
         run: |
           brew untap aws/tap 2>/dev/null || true
@@ -694,7 +707,7 @@ jobs:
             --app-drop-link 350 150 \
             "dist/RemiliaPet_Qt6-mac-x64.dmg" build/蕾米埃尔桌宠_Qt6.app/
       - name: 上传构件
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@v7
         with:
           name: RemiliaPet_Qt6-mac-x64
           path: dist/
@@ -712,7 +725,7 @@ jobs:
       actions: write
       contents: read
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
       - name: 通过 Homebrew 安装 Qt6
         run: |
           brew untap aws/tap 2>/dev/null || true
@@ -740,7 +753,7 @@ jobs:
             --app-drop-link 350 150 \
             "dist/RemiliaPet_Qt6-mac-arm64.dmg" build/蕾米埃尔桌宠_Qt6.app/
       - name: 上传构件
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@v7
         with:
           name: RemiliaPet_Qt6-mac-arm64
           path: dist/
@@ -758,7 +771,7 @@ jobs:
       actions: write
       contents: read
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
       - name: 安装依赖 + Qt6
         run: |
           sudo apt-get update
@@ -916,17 +929,17 @@ jobs:
           tar -czf RemiliaPet_Qt6-linux-x64.tar.gz -C AppDir .
           ls -la RemiliaPet_Qt6-linux-x64.*
       - name: 上传 .deb
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@v7
         with:
           name: RemiliaPet_Qt6-linux-x64-deb
           path: RemiliaPet_Qt6-linux-x64.deb
       - name: 上传 .rpm
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@v7
         with:
           name: RemiliaPet_Qt6-linux-x64-rpm
           path: RemiliaPet_Qt6-linux-x64.rpm
       - name: 上传 tar.gz
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@v7
         with:
           name: RemiliaPet_Qt6-linux-x64-targz
           path: RemiliaPet_Qt6-linux-x64.tar.gz
@@ -938,13 +951,13 @@ jobs:
     name: Linux ARM64
     needs: [checks, deepsec]
     if: needs.checks.outputs.code == 'true' || startsWith(github.ref, 'refs/tags/')
-    runs-on: ubuntu-24.04-arm
+    runs-on: ubuntu-26.04-arm
     timeout-minutes: 40
     permissions:
       actions: write
       contents: read
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
       - name: 安装依赖 + Qt6
         run: |
           sudo apt-get update
@@ -1094,17 +1107,17 @@ jobs:
           tar -czf RemiliaPet_Qt6-linux-arm64.tar.gz -C AppDir .
           ls -la RemiliaPet_Qt6-linux-arm64.*
       - name: 上传 .deb
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@v7
         with:
           name: RemiliaPet_Qt6-linux-arm64-deb
           path: RemiliaPet_Qt6-linux-arm64.deb
       - name: 上传 .rpm
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@v7
         with:
           name: RemiliaPet_Qt6-linux-arm64-rpm
           path: RemiliaPet_Qt6-linux-arm64.rpm
       - name: 上传 tar.gz
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@v7
         with:
           name: RemiliaPet_Qt6-linux-arm64-targz
           path: RemiliaPet_Qt6-linux-arm64.tar.gz
@@ -1126,14 +1139,14 @@ jobs:
       run:
         shell: pwsh
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
 
       - name: 恢复静态 Qt SDK 缓存
         id: qt-sdk-cache
-        uses: actions/cache/restore@v5
+        uses: actions/cache/restore@v6
         with:
-          path: C:/Qt/6.8.2-static
-          key: qt-static-6.8.2-msvc2022-release-v1
+          path: C:/Qt/6.12.1-static
+          key: qt-static-6.12.1-msvc2022-release-v1
 
       - name: 构建静态 Qt SDK（缓存未命中）
         if: steps.qt-sdk-cache.outputs.cache-hit != 'true'
@@ -1142,19 +1155,19 @@ jobs:
           for /f "usebackq tokens=*" %%i in (`"%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath`) do set "VSDIR=%%i"
           if not defined VSDIR (echo Visual Studio C++ tools not found & exit /b 1)
           call "%VSDIR%\VC\Auxiliary\Build\vcvars64.bat"
-          powershell -NoProfile -ExecutionPolicy Bypass -File scripts\build-qt-static-sdk.ps1 -Prefix C:/Qt/6.8.2-static -WorkDir C:/qt-static-build
+          powershell -NoProfile -ExecutionPolicy Bypass -File scripts\build-qt-static-sdk.ps1 -Prefix C:/Qt/6.12.1-static -WorkDir C:/qt-static-build
 
       - name: 保存静态 Qt SDK 缓存
         if: steps.qt-sdk-cache.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v5
+        uses: actions/cache/save@v6
         with:
-          path: C:/Qt/6.8.2-static
-          key: qt-static-6.8.2-msvc2022-release-v1
+          path: C:/Qt/6.12.1-static
+          key: qt-static-6.12.1-msvc2022-release-v1
 
       - name: 配置 CMake（静态 Qt SDK）
         run: |
           cmake -B build-static -S . -G "Visual Studio 17 2022" `
-            -DCMAKE_PREFIX_PATH="C:/Qt/6.8.2-static" `
+            -DCMAKE_PREFIX_PATH="C:/Qt/6.12.1-static" `
             -DSTATIC_BUILD=ON `
             -DCMAKE_COMPILE_WARNING_AS_ERROR=ON
 
@@ -1167,28 +1180,22 @@ jobs:
       - name: 复制便携版 exe
         run: Copy-Item build-static/Release/*.exe dist-static/
 
-      - name: 编译安装器 (Inno Setup)
+      - name: 编译安装器 (Inno Setup 7.1.1)
         run: |
-          $iscc = $null
-          foreach ($p in @("C:\Program Files (x86)\Inno Setup 6\iscc.exe", "C:\Program Files\Inno Setup 6\iscc.exe", "$env:LOCALAPPDATA\InnoSetup\iscc.exe")) {
-            if (Test-Path $p) { $iscc = $p; break }
-          }
-          if (-not $iscc) {
-            Write-Host "Fetching latest Inno Setup from GitHub..."
-            $release = Invoke-RestMethod -Uri "https://api.github.com/repos/jrsoftware/issrc/releases/latest"
-            $asset = $release.assets | Where-Object { $_.name -match '^innosetup-.*\.exe$' } | Select-Object -First 1
-            if (-not $asset) { throw "No .exe asset found" }
-            Write-Host "Downloading $($asset.name) ($($release.tag_name))..."
-            $tmp = "$env:TEMP\innosetup-installer.exe"
-            Invoke-WebRequest -Uri $asset.browser_download_url -OutFile $tmp
+          $innoDir = "$env:LOCALAPPDATA\InnoSetup7"
+          $iscc = Join-Path $innoDir 'ISCC.exe'
+          if (-not (Test-Path $iscc)) {
+            Write-Host "Installing pinned Inno Setup 7.1.1 (latest) to user scope..."
+            $tmp = "$env:TEMP\innosetup-7.1.1-x64.exe"
+            Invoke-WebRequest -Uri "https://github.com/jrsoftware/issrc/releases/download/is-7_1_1/innosetup-7.1.1-x64.exe" -OutFile $tmp
             Write-Host "Installing to user scope (no admin)..."
             # /CURRENTUSER 必须：否则安装器尝试写 HKLM 需管理员权限，/VERYSILENT 下静默失败
-            & $tmp /VERYSILENT /CURRENTUSER /SUPPRESSMSGBOXES /DIR="$env:LOCALAPPDATA\InnoSetup" /NOICONS /NORESTART | Out-Null
-            $iscc = "$env:LOCALAPPDATA\InnoSetup\iscc.exe"
+            & $tmp /VERYSILENT /CURRENTUSER /SUPPRESSMSGBOXES /DIR="$innoDir" /NOICONS /NORESTART | Out-Null
+            $iscc = Join-Path $innoDir 'ISCC.exe'
             if (-not (Test-Path $iscc)) {
-              Write-Host "iscc.exe still missing, listing LOCALAPPDATA\InnoSetup:"
-              Get-ChildItem -Recurse "$env:LOCALAPPDATA\InnoSetup" -ErrorAction SilentlyContinue | Select-Object -First 20 FullName
-              throw "Inno Setup silent install failed (iscc.exe not found)"
+              Write-Host "ISCC.exe still missing, listing LOCALAPPDATA\InnoSetup7:"
+              Get-ChildItem -Recurse $innoDir -ErrorAction SilentlyContinue | Select-Object -First 20 FullName
+              throw "Inno Setup 7.1.1 silent install failed (ISCC.exe not found)"
             }
           }
           $buildDir = Join-Path $env:GITHUB_WORKSPACE 'build-static\Release'
@@ -1201,7 +1208,7 @@ jobs:
         run: Compress-Archive -Path dist-static/* -DestinationPath dist-static/RemiliaPet_Qt6-win-x64-static.zip
 
       - name: 上传构件
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@v7
         with:
           name: RemiliaPet_Qt6-win-x64-static
           path: dist-static/
@@ -1219,10 +1226,10 @@ jobs:
       contents: write
       actions: read
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
-      - uses: actions/download-artifact@v7
+      - uses: actions/download-artifact@v8
         with:
           pattern: RemiliaPet_Qt6-**
           merge-multiple: true
@@ -1258,7 +1265,7 @@ jobs:
       contents: write
       actions: read
     steps:
-      - uses: actions/download-artifact@v7
+      - uses: actions/download-artifact@v8
         with:
           name: RemiliaPet_Qt6-win-x64-static
       - name: 解压并重命名
@@ -1302,7 +1309,7 @@ jobs:
           # NOTE: script content must stay ASCII — Windows PowerShell 5.1 reads .ps1 as ANSI
           if ("$env:GITHUB_EVENT_NAME" -eq 'pull_request') { throw "SECURITY: pull_request events are not allowed in the Gitee release job" }
           if ("$env:GITHUB_REF" -notlike 'refs/tags/v*' -and "$env:GITHUB_EVENT_NAME" -ne 'workflow_dispatch') { throw "SECURITY: only tag pushes or manual dispatch are allowed in the Gitee release job" }
-      - uses: actions/download-artifact@v7
+      - uses: actions/download-artifact@v8
         with:
           pattern: RemiliaPet_Qt6-**
           merge-multiple: true
@@ -1393,16 +1400,17 @@ jobs:
       actions: write
       contents: read
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
       - name: 通过 install-qt-action 安装 Qt6（自动处理 ARM64 宿主工具依赖）
         uses: jurplel/install-qt-action@v4
         with:
-          version: '6.8.2'
-          arch: 'win64_msvc2022_arm64'
+          version: '6.12.1'
+          arch: 'win64_msvc2022_arm64_cross_compiled'
+          aqtsource: 'git+https://github.com/miurahr/aqtinstall.git@4c759852b1108cc801d8e24979136b895b5155d4'
           cache: 'true'
       - name: 配置 CMake
         run: |
-          cmake -B build -S . -G "Visual Studio 17 2022" -A ARM64 `
+          cmake -B build -S . -G "Visual Studio 18 2026" -A ARM64 `
             -DCMAKE_PREFIX_PATH="$env:QT_ROOT_DIR" `
             -DCMAKE_COMPILE_WARNING_AS_ERROR=ON
       - name: 编译
@@ -1415,7 +1423,7 @@ jobs:
           New-Item -ItemType Directory -Force -Path dist
           Compress-Archive -Path build/Release/* -DestinationPath dist/RemiliaPet_Qt6-win-arm64.zip
       - name: 上传构件
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@v7
         with:
           name: RemiliaPet_Qt6-win-arm64
           path: dist/
@@ -1435,20 +1443,20 @@ jobs:
       matrix:
         include:
           - { distro: debian, container: 'debian:stable-slim', like: debian, arch: x86_64, runs-on: ubuntu-latest }
-          - { distro: debian, container: 'debian:stable-slim', like: debian, arch: arm64, runs-on: ubuntu-24.04-arm }
+          - { distro: debian, container: 'debian:stable-slim', like: debian, arch: arm64, runs-on: ubuntu-26.04-arm }
           - { distro: debian-testing, container: 'debian:testing-slim', like: debian, arch: x86_64, runs-on: ubuntu-latest }
-          - { distro: debian-testing, container: 'debian:testing-slim', like: debian, arch: arm64, runs-on: ubuntu-24.04-arm }
+          - { distro: debian-testing, container: 'debian:testing-slim', like: debian, arch: arm64, runs-on: ubuntu-26.04-arm }
           - { distro: fedora, container: 'fedora:latest', like: fedora, arch: x86_64, runs-on: ubuntu-latest }
-          - { distro: fedora, container: 'fedora:latest', like: fedora, arch: arm64, runs-on: ubuntu-24.04-arm }
+          - { distro: fedora, container: 'fedora:latest', like: fedora, arch: arm64, runs-on: ubuntu-26.04-arm }
           - { distro: fedora-rawhide, container: 'fedora:rawhide', like: fedora, arch: x86_64, runs-on: ubuntu-latest }
-          - { distro: fedora-rawhide, container: 'fedora:rawhide', like: fedora, arch: arm64, runs-on: ubuntu-24.04-arm }
+          - { distro: fedora-rawhide, container: 'fedora:rawhide', like: fedora, arch: arm64, runs-on: ubuntu-26.04-arm }
           - { distro: opensuse, container: 'opensuse/tumbleweed:latest', like: suse, arch: x86_64, runs-on: ubuntu-latest }
-          - { distro: opensuse, container: 'opensuse/tumbleweed:latest', like: suse, arch: arm64, runs-on: ubuntu-24.04-arm }
+          - { distro: opensuse, container: 'opensuse/tumbleweed:latest', like: suse, arch: arm64, runs-on: ubuntu-26.04-arm }
           - { distro: archlinux, container: 'archlinux:latest', like: arch, arch: x86_64, runs-on: ubuntu-latest }
           - { distro: ubuntu, container: 'ubuntu:latest', like: debian, arch: x86_64, runs-on: ubuntu-latest }
-          - { distro: ubuntu, container: 'ubuntu:latest', like: debian, arch: arm64, runs-on: ubuntu-24.04-arm }
+          - { distro: ubuntu, container: 'ubuntu:latest', like: debian, arch: arm64, runs-on: ubuntu-26.04-arm }
           - { distro: ubuntu-devel, container: 'ubuntu:devel', like: debian, arch: x86_64, runs-on: ubuntu-latest }
-          - { distro: ubuntu-devel, container: 'ubuntu:devel', like: debian, arch: arm64, runs-on: ubuntu-24.04-arm }
+          - { distro: ubuntu-devel, container: 'ubuntu:devel', like: debian, arch: arm64, runs-on: ubuntu-26.04-arm }
     steps:
       - name: 安装 git（容器无 git，先装才能 checkout）
         run: |
@@ -1461,7 +1469,7 @@ jobs:
           elif [ "${{ matrix.like }}" = "arch" ]; then
             pacman -Syu --noconfirm git
           fi
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
       - name: 安装编译依赖
         run: |
           if [ "${{ matrix.like }}" = "debian" ]; then
@@ -1484,11 +1492,11 @@ jobs:
   freebsd:
     name: freebsd
     needs: [checks, deepsec]
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-latest
     timeout-minutes: 30
     if: github.repository == 'kxgx/remilia_pet_qt' && (needs.checks.outputs.code == 'true' || startsWith(github.ref, 'refs/tags/'))
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
       - name: Build on FreeBSD
         uses: vmactions/freebsd-vm@v1
         with:
