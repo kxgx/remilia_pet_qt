@@ -37,13 +37,23 @@ jobs:
       - name: 0. 检测代码变更（非代码变更时编译矩阵按需跳过）
         id: codechange
         run: |
-          BASE=master
-          if [ "${{ github.event_name }}" = "pull_request" ]; then BASE="${{ github.base_ref }}"; fi
-          git fetch --no-tags origin "$BASE" 2>/dev/null || true
-          if ! git rev-parse --verify "origin/$BASE" >/dev/null 2>&1; then
+          BASE="origin/master"
+          if [ "${{ github.event_name }}" = "pull_request" ]; then
+            git fetch --no-tags origin "${{ github.base_ref }}" 2>/dev/null || true
+            BASE="origin/${{ github.base_ref }}"
+          elif [ "${{ github.event_name }}" = "push" ] && [ -n "${{ github.event.before }}" ] && [ "${{ github.event.before }}" != "0000000000000000000000000000000000000000" ]; then
+            # push 事件时 origin/master 已指向新 HEAD，必须用推送前 SHA 比较，否则代码变更会被误判为 false
+            BASE="${{ github.event.before }}"
+            if ! git cat-file -e "$BASE^{commit}" 2>/dev/null; then
+              BASE="HEAD^"
+            fi
+          else
+            git fetch --no-tags origin master 2>/dev/null || true
+          fi
+          if ! git rev-parse --verify "$BASE^{commit}" >/dev/null 2>&1; then
             # 无法确定基线时按代码变更处理（宁可编译，不可漏编译）
             echo "code=true" >> "$GITHUB_OUTPUT"
-          elif git diff --name-only "origin/$BASE...HEAD" -- . \
+          elif git diff --name-only "$BASE...HEAD" -- . \
             ':(exclude)*.md' ':(exclude)**/*.md' ':(exclude).github/**' ':(exclude)deploy/**' \
             ':(exclude).gitignore' ':(exclude)LICENSE' ':(exclude).clang-format' > /tmp/changed.txt 2>/dev/null; then
             if [ -s /tmp/changed.txt ]; then echo "code=true" >> "$GITHUB_OUTPUT"; else echo "code=false" >> "$GITHUB_OUTPUT"; fi
