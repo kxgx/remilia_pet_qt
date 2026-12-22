@@ -129,12 +129,13 @@ resources/          ← 替换资源根目录（也支持中文名"资源"）
 
 ### 发布正式版
 
-推送 `v` 开头的标签（如 `v1.0.9`）自动触发全平台构建并创建 GitHub Release：
+推送 `v` 开头的标签（如 `v1.0.10`）自动触发全平台构建并创建 GitHub Release：
 
 - 动态版标记 **Latest**（`make_latest: true`），静态版不标记
 - 发布产物附 `sums.txt`（Build 版本头 + sha256 校验和）与 `changelog.txt`（最近 15 条变更）
 - 每次运行的「全平台编译检查与摘要」job 会输出**编译摘要**（job summary：✅ 通过 / 跳过 / ❌ 失败 表；非代码变更时注明矩阵跳过）
 - 静态版与 Gitee Release 同步均在 GitHub 托管 runner 上完成，无需自托管 NAS
+- `dev` 实验版标签沿用 `X.Y.Z-dev`（当前 `1.1.1-dev`，无 `v` 前缀；Release 标题 `v1.1.1-dev`，Pre-release，不占 Latest）；`v*` 稳定标签仅用于 `master`
 
 ## 静态编译版本
 
