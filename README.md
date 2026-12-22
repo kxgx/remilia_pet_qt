@@ -18,18 +18,15 @@
 
 | 平台 | 产物 | 说明 |
 |------|------|------|
-| Windows x64 | 动态 zip / 静态 Setup / 静态便携 zip | 动态版需 [VC++ 可再发行组件](https://aka.ms/vs/17/release/vc_redist.x64.exe)；静态版单文件全静态、无需额外依赖 |
-| macOS | `.dmg`（x86_64 / arm64） | 要求 macOS 14.4+；ad-hoc 签名未公证，首次打开见 [安装说明](docs/安装说明.md#macos-安装说明) |
-| Linux | `.deb` / `.rpm` / `.tar.gz`（x64 / arm64） | 原生包与便携版，安装与系统要求见 [安装说明](docs/安装说明.md#linux-安装说明) |
+| Windows x64 | 动态 zip / 静态 Setup / 静态便携 zip | 动态版需 [VC++ 可再发行组件](https://aka.ms/vs/17/release/vc_redist.x64.exe)；静态版无需额外依赖 |
+| macOS | `.dmg`（x86_64 / arm64） | 要求 macOS 14.4+；首次打开见 [安装说明](docs/安装说明.md#macos-安装说明) |
+| Linux | `.deb` / `.rpm` / `.tar.gz`（x64 / arm64） | 安装与系统要求见 [安装说明](docs/安装说明.md#linux-安装说明) |
 
-- `master` 稳定版标签沿用 `vX.Y.Z`（当前 `v1.0.10`）；`dev` 实验版标签沿用 `X.Y.Z-dev`（当前 `1.1.1-dev`，无 `v` 前缀，Pre-release，不占 Latest）。
-- 动态版与静态版产物、系统要求及常见问题见 [安装说明](docs/安装说明.md)。
+- 运行环境、产物说明与安装步骤见 [安装说明](docs/安装说明.md)。
 
 ## 构建与发布
 
-- 主流水线 [build.yml](.github/workflows/build.yml)：53 项约束检查 + DeepSec + clang-format 门禁 → 全平台编译矩阵 → 发布（仅 tag）；另有 [dev.yml](.github/workflows/dev.yml)（手动 Linux AppImage 开发测试）与 [sync.yml](.github/workflows/sync.yml)（多仓同步）。
-- Windows x64 静态版在 GitHub 托管 runner 上用缓存的 Release-only 最小 Qt 静态 SDK 构建，**无需 NAS / vcpkg**；本地复现与环境要求见 [静态编译](docs/静态编译.md)。
-- 编译矩阵、门禁、标签命名与发布流程详见 [构建与发布](docs/构建与发布.md)；开发/编码约束见 [项目约束文件](docs/项目约束文件.md)。
+- 构建、CI 与发布流程见 [构建与发布](docs/构建与发布.md)；Windows 静态版本地构建见 [静态编译](docs/静态编译.md)；开发/编码约束见 [项目约束文件](docs/项目约束文件.md)。
 
 ## 文档索引
 
