@@ -37,7 +37,7 @@ class ResourceWindow : public QWidget
     };
 
     void initUi();
-    void copyFileToOverride(const QString &src, const QString &subDir, const QString &baseName, const QString &ext);
+    bool copyFileToOverride(const QString &src, const QString &subDir, const QString &baseName, const QString &ext);
     void refreshRow(QLabel *sl, QPushButton *db, const QString &key);
     void onReplaceAll();
     void onOpenAll();

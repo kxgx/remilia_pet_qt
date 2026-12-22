@@ -17,6 +17,7 @@
 #include <QColor>
 #include <QPointer>
 #include <QRect>
+#include <QSaveFile>
 #include <algorithm>
 
 // ====== ResourceWindow ======
@@ -107,15 +108,58 @@ void ResourceWindow::paintEvent(QPaintEvent *)
 
 // --- Private helpers ---
 
-void ResourceWindow::copyFileToOverride(const QString &src, const QString &subDir, const QString &baseName, const QString &ext)
+bool ResourceWindow::copyFileToOverride(const QString &src, const QString &subDir, const QString &baseName, const QString &ext)
 {
+    QFileInfo srcInfo(src);
+    if (!srcInfo.exists() || !srcInfo.isFile())
+        return false;
     QDir d(m_pet->m_resourceDir + subDir);
-    if (!d.exists())
-        d.mkpath(".");
-    QString dst = d.absoluteFilePath(baseName + ext);
-    if (QFile::exists(dst))
-        QFile::remove(dst);
-    QFile::copy(src, dst);
+    if (!d.mkpath("."))
+        return false;
+    const QString dst = d.absoluteFilePath(baseName + ext);
+    // 同路径替换（如选中的就是覆盖文件本身）直接 no-op，绝不删除源文件；
+    // canonicalFilePath 负责解析大小写/符号链接，Windows 下再按绝对路径忽略大小写比较一次。
+    const QString srcCanonical = srcInfo.canonicalFilePath();
+    const QString dstCanonical = QFileInfo(dst).canonicalFilePath();
+    bool samePath = !srcCanonical.isEmpty() && srcCanonical == dstCanonical;
+#ifdef Q_OS_WIN
+    if (!samePath)
+        samePath = QDir::cleanPath(srcInfo.absoluteFilePath()).compare(QDir::cleanPath(QFileInfo(dst).absoluteFilePath()), Qt::CaseInsensitive) == 0;
+#endif
+    if (samePath)
+        return true;
+    // 分块写入目标目录内的临时文件，commit() 原子替换目标；任一步失败都 cancelWriting()
+    // 丢弃临时文件，旧覆盖文件保持原样，不会出现先删后复制失败导致的数据丢失。
+    QSaveFile out(dst);
+    if (!out.open(QIODevice::WriteOnly))
+        return false;
+    QFile in(src);
+    if (!in.open(QIODevice::ReadOnly))
+    {
+        out.cancelWriting();
+        return false;
+    }
+    char buf[64 * 1024];
+    while (!in.atEnd())
+    {
+        const qint64 n = in.read(buf, sizeof(buf));
+        if (n < 0)
+        {
+            out.cancelWriting();
+            return false;
+        }
+        if (n > 0 && out.write(buf, n) != n)
+        {
+            out.cancelWriting();
+            return false;
+        }
+    }
+    if (in.error() != QFileDevice::NoError)
+    {
+        out.cancelWriting();
+        return false;
+    }
+    return out.commit();
 }
 
 void ResourceWindow::refreshRow(QLabel *sl, QPushButton *db, const QString &key)
@@ -252,7 +296,11 @@ void ResourceWindow::initUi()
             QString filter = QString("*%1").arg(ext);
             QString fp = QFileDialog::getOpenFileName(this, QString::fromUtf8("\u9009\u62e9\u66ff\u6362\u6587\u4ef6"), QString(), filter);
             if (fp.isEmpty()) return;
-            copyFileToOverride(fp, sd, bn, ext);
+            if (!copyFileToOverride(fp, sd, bn, ext))
+            {
+                QMessageBox::warning(this, QString::fromUtf8("\u66ff\u6362\u5931\u8d25"), QString::fromUtf8("\u65e0\u6cd5\u66ff\u6362: %1").arg(QFileInfo(fp).fileName()));
+                return;
+            }
             m_pet->scheduleResourceReload();
             QPushButton *db = nullptr;
             QLayout *rowLay = qobject_cast<QPushButton*>(sender())->parentWidget()->layout();
@@ -307,6 +355,7 @@ void ResourceWindow::onReplaceAll()
         return;
     QDir d(dir);
     int count = 0;
+    int failed = 0;
     for (int i = 0; i < m_resList->count(); i++)
     {
         QListWidgetItem *it = m_resList->item(i);
@@ -359,17 +408,26 @@ void ResourceWindow::onReplaceAll()
                     }
                 }
             }
-            copyFileToOverride(fi.absoluteFilePath(), sd, baseName, ext);
-            if (sl && db)
-                refreshRow(sl, db, key);
-            count++;
+            if (copyFileToOverride(fi.absoluteFilePath(), sd, baseName, ext))
+            {
+                if (sl && db)
+                    refreshRow(sl, db, key);
+                count++;
+            }
+            else
+            {
+                failed++;
+            }
             // Process events to show immediate visual feedback for each replaced file
             QApplication::processEvents();
         }
     }
     if (count > 0)
         m_pet->scheduleResourceReload(); // re-apply once after the whole batch
-    QMessageBox::information(this, QString::fromUtf8("\u5168\u90e8\u66ff\u6362"), QString::fromUtf8("\u5df2\u66ff\u6362 %1 \u4e2a\u6587\u4ef6").arg(count));
+    if (failed > 0)
+        QMessageBox::warning(this, QString::fromUtf8("\u5168\u90e8\u66ff\u6362"), QString::fromUtf8("\u5df2\u66ff\u6362 %1 \u4e2a\u6587\u4ef6\uff0c\u5931\u8d25 %2 \u4e2a").arg(count).arg(failed));
+    else
+        QMessageBox::information(this, QString::fromUtf8("\u5168\u90e8\u66ff\u6362"), QString::fromUtf8("\u5df2\u66ff\u6362 %1 \u4e2a\u6587\u4ef6").arg(count));
 }
 
 void ResourceWindow::onOpenAll()

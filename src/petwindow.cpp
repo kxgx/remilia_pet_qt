@@ -120,6 +120,12 @@ void DesktopPet::loadOverrides()
     if (m_resourceDir.isEmpty())
     {
         m_resourceDir = cand.first();
+        // 首次运行（三级候选目录都不存在）：自动创建资源根目录与四个子目录。
+        QDir root(m_resourceDir);
+        root.mkpath(".");
+        const QStringList subDirs = {"gif", "audio", "cards", "drawing"};
+        for (const QString &sd : subDirs)
+            root.mkpath(sd);
         return;
     }
     struct
@@ -1884,6 +1890,8 @@ void DesktopPet::startScreenTracking()
             {
         connect(sc, &QScreen::availableGeometryChanged, this, &DesktopPet::onScreenGeometryChanged);
         onScreenGeometryChanged(); });
+    // 显示器拔出：防抖后 applyRelativePosition() 会回退到现有同名屏或主屏。
+    connect(qApp, &QGuiApplication::screenRemoved, this, &DesktopPet::onScreenGeometryChanged);
     for (QScreen *sc : QGuiApplication::screens())
         connect(sc, &QScreen::availableGeometryChanged, this, &DesktopPet::onScreenGeometryChanged);
     m_screenMoveTimer = new QTimer(this);
@@ -2172,6 +2180,7 @@ void DesktopPet::setupTrayIcon()
         if (!sc) return;
         QRect avail = sc->availableGeometry();
         move(qMax(0, avail.right() - width() - 30), qMax(0, avail.bottom() - height() - 30));
+        updateSideWindowPositions();
         saveSettings(); });
     m_trayMenu->addSeparator();
     QAction *quitAction = m_trayMenu->addAction(QString::fromUtf8("退出程序"));
