@@ -115,8 +115,8 @@ resources/          ← 替换资源根目录（也支持中文名"资源"）
 |------|------|--------|------|
 | Windows | x64 | windows-2022 | aqtinstall Qt 6.12.1 动态版 + 源码构建 Release-only 静态 Qt SDK（Actions 缓存）的静态版 |
 | Windows | ARM64 | windows-11-arm | install-qt-action（自动处理宿主工具依赖） |
-| macOS | x64 (Intel) | macos-26-intel | Homebrew Qt |
-| macOS | ARM64 | macos-latest | Homebrew Qt |
+| macOS | x64 (Intel) | macos-26-intel | install-qt-action Qt 6.12.1 官方 universal2（Homebrew qt 6.12.1 已无 Intel bottle） |
+| macOS | ARM64 | macos-latest | install-qt-action Qt 6.12.1 官方 universal2（Homebrew 仅用于 Ninja/create-dmg） |
 | Linux | x86_64 / ARM64 | ubuntu-latest / ubuntu-26.04-arm | apt Qt；dpkg-deb + alien 打包 deb/rpm + 便携 tar.gz |
 | Linux 15 发行版矩阵 | x86_64 / ARM64 | 容器内编译检查 | Debian stable/testing、Fedora latest/rawhide、openSUSE Tumbleweed、Arch、Ubuntu latest/devel（仅编译检查，不打包） |
 | FreeBSD | x86_64 | vmactions VM | pkg Qt，编译检查 |
