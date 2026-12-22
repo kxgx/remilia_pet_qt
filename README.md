@@ -18,7 +18,7 @@
 
 | 平台 | 产物 | 说明 |
 |------|------|------|
-| Windows x64 | 动态 zip / 静态 Setup / 静态便携 zip | 动态版需 [VC++ 可再发行组件](https://aka.ms/vs/17/release/vc_redist.x64.exe)；静态版无需额外依赖 |
+| Windows | x64：动态 zip / 静态 Setup / 静态便携 zip；ARM64：动态 zip | 动态版需 VC++ 可再发行组件（[x64](https://aka.ms/vs/17/release/vc_redist.x64.exe) / [ARM64](https://aka.ms/vs/17/release/vc_redist.arm64.exe)）；静态版仅 x64、无需额外依赖 |
 | macOS | `.dmg`（x86_64 / arm64） | 要求 macOS 14.4+；首次打开见 [安装说明](docs/安装说明.md#macos-安装说明) |
 | Linux | `.deb` / `.rpm` / `.tar.gz`（x64 / arm64） | 安装与系统要求见 [安装说明](docs/安装说明.md#linux-安装说明) |
 
