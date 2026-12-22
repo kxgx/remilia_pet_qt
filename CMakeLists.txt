@@ -1,4 +1,4 @@
-﻿cmake_minimum_required(VERSION 3.16)
+cmake_minimum_required(VERSION 3.16)
 project(RemiliaPet VERSION 1.0.9 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 17)
@@ -15,12 +15,13 @@ endif()
 
 # ── Cross-platform build type detection ──────────────────────────────
 # Supported configurations:
-#   cmake -B build -DVCPKG_TARGET_TRIPLET=x64-windows-static     (Windows x64, standalone)
-#   cmake -B build -DVCPKG_TARGET_TRIPLET=arm64-windows-static   (Windows ARM64, standalone)
-#   cmake -B build -DVCPKG_TARGET_TRIPLET=x64-windows            (Windows x64, dynamic)
-#   cmake -B build                                               (macOS/Linux auto-detect)
+#   cmake -B build -DSTATIC_BUILD=ON -DCMAKE_PREFIX_PATH=C:/Qt/6.8.2-static  (Windows x64, single-file static; CI)
+#   cmake -B build -DVCPKG_TARGET_TRIPLET=x64-windows-static                 (Windows x64, standalone; legacy fallback)
+#   cmake -B build -DVCPKG_TARGET_TRIPLET=x64-windows                        (Windows x64, dynamic)
+#   cmake -B build                                                            (macOS/Linux auto-detect)
 
-# Detect static Qt via vcpkg triplet
+option(STATIC_BUILD "Build single-file executable with static Qt + static CRT" OFF)
+# Detect static Qt via explicit -DSTATIC_BUILD=ON or legacy vcpkg triplet
 if(VCPKG_TARGET_TRIPLET MATCHES "static")
     set(STATIC_BUILD ON)
 endif()
@@ -155,4 +156,3 @@ message(STATUS "Static build: ${STATIC_BUILD}")
 if(DEFINED VCPKG_TARGET_TRIPLET)
     message(STATUS "vcpkg triplet: ${VCPKG_TARGET_TRIPLET}")
 endif()
-

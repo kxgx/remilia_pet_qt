@@ -19,7 +19,7 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
-# 最小权限原则：默认只读，发布 job 单独开 write；NAS 自托管 runner 的 job 另有护栏
+# 最小权限原则：默认只读，发布 job 单独开 write；所有 job 仅使用 GitHub 托管 runner
 permissions:
   contents: read
 
@@ -411,23 +411,28 @@ jobs:
           echo "OK: file watcher + debounced reload present"
 
       # ============================================================
-      # 九、NAS runner 安全护栏
+      # 九、runner 与发布 job 安全护栏
       # ============================================================
-      - name: 41. 检查 NAS job 限定官方仓库（fork 拦截）
+      - name: 41. 检查全部 job 仅用 GitHub 托管 runner 且发布/静态 job 限定官方仓库
         run: |
-          GUARD=$(grep -c "github.repository == 'kxgx/remilia_pet_qt'" /tmp/bld.yml || true)
-          if [ "$GUARD" -lt 2 ]; then
-            echo "FAIL: static/gitee jobs must both be limited to the official repository"
+          if grep -q 'self-hosted' /tmp/bld.yml; then
+            echo "FAIL: self-hosted runners are not allowed — all jobs must run on GitHub-hosted runners"
+            grep -n 'self-hosted' /tmp/bld.yml
             exit 1
           fi
-          echo "OK: NAS jobs limited to official repository"
+          GUARD=$(grep -c "github.repository == 'kxgx/remilia_pet_qt'" /tmp/bld.yml || true)
+          if [ "$GUARD" -lt 2 ]; then
+            echo "FAIL: release/static/mirror jobs must be limited to the official repository"
+            exit 1
+          fi
+          echo "OK: GitHub-hosted runners only + official repository guard"
 
-      - name: 42. 检查 NAS job 安全护栏步骤与 Bypass shell
+      - name: 42. 检查 fork PR 不进入静态 job 且不使用 pull_request_target
         run: |
-          grep -q 'SECURITY: fork PRs are not allowed' /tmp/bld.yml || { echo "FAIL: NAS jobs must throw on fork PRs"; exit 1; }
-          grep -q 'head.repo.fork' /tmp/bld.yml || { echo "FAIL: NAS guard must block fork PRs only (same-repo PR allowed)"; exit 1; }
-          grep -q 'powershell -ExecutionPolicy Bypass' /tmp/bld.yml || { echo "FAIL: NAS jobs must use -ExecutionPolicy Bypass shell"; exit 1; }
-          echo "OK: NAS jobs guarded against fork PRs + Bypass shell"
+          grep -q 'github.event.pull_request.head.repo.fork == false' /tmp/bld.yml || { echo "FAIL: static job must skip fork PRs"; exit 1; }
+          if grep -q 'pull_request_target' /tmp/bld.yml; then echo "FAIL: pull_request_target is forbidden"; exit 1; fi
+          grep -q 'powershell -ExecutionPolicy Bypass' /tmp/bld.yml || { echo "FAIL: Windows PowerShell steps must use ExecutionPolicy Bypass"; exit 1; }
+          echo "OK: fork PRs excluded from static job + Bypass shell for PowerShell 5.1"
 
       - name: 43. 检查工作流级最小权限（默认只读）
         run: |
@@ -439,15 +444,15 @@ jobs:
           fi
           echo "OK: minimal workflow permissions (default read)"
 
-      - name: 44. 检查 NAS job run 脚本内容全 ASCII
+      - name: 44. 检查静态/Gitee Windows job run 脚本内容全 ASCII
         run: |
           awk '/^  static:/,/^  release:/' /tmp/bld.yml > /tmp/nas1.txt
           awk '/^  gitee:/,/^  windows-arm64:/' /tmp/bld.yml > /tmp/nas2.txt
           if cat /tmp/nas1.txt /tmp/nas2.txt | grep -v 'name:' | grep -v '^ *#' | grep -qP '[\x{4e00}-\x{9fff}]'; then
-            echo "FAIL: NAS job run scripts must stay ASCII (PS 5.1 ANSI decoding breaks UTF-8 Chinese)"
+            echo "FAIL: Windows job run scripts must stay ASCII (PS 5.1 ANSI decoding breaks UTF-8 Chinese)"
             exit 1
           fi
-          echo "OK: NAS job run scripts stay ASCII"
+          echo "OK: Windows job run scripts stay ASCII"
 
       # ============================================================
       # 十、滚轮缩放跨平台
@@ -571,15 +576,17 @@ jobs:
           clang-format --dry-run --Werror $FILES || { echo "FAIL: code not formatted — run clang-format -i src/*.cpp src/*.h (except miniaudio.h)"; exit 1; }
           echo "OK: clang-format style clean"
 
-      - name: 53. 检查静态构建使用全静态 triplet（无运行库依赖）
+      - name: 53. 检查静态构建为 GitHub 托管 + 缓存 Release-only 全静态 Qt SDK
         run: |
           awk '/^  static:/,/^  release:/' /tmp/bld.yml > /tmp/st.txt
-          if grep -q 'DVCPKG_TARGET_TRIPLET=x64-windows-static-md' /tmp/st.txt; then
-            echo "FAIL: static job must not build with static-md triplet (needs VC runtime DLLs)"
-            exit 1
-          fi
-          grep -q 'DVCPKG_TARGET_TRIPLET=x64-windows-static `' /tmp/st.txt || { echo "FAIL: static job must build with x64-windows-static (fully static CRT)"; exit 1; }
-          echo "OK: static job uses fully-static triplet (single EXE, no runtime deps)"
+          grep -q 'runs-on: windows-2022' /tmp/st.txt || { echo "FAIL: static job must run on GitHub-hosted windows-2022"; exit 1; }
+          if grep -q 'self-hosted' /tmp/st.txt; then echo "FAIL: static job must not use self-hosted runners"; exit 1; fi
+          grep -q 'build-qt-static-sdk.ps1' /tmp/st.txt || { echo "FAIL: static job must build cached Release-only Qt SDK"; exit 1; }
+          grep -q 'actions/cache/restore@v' /tmp/st.txt && grep -q 'actions/cache/save@v' /tmp/st.txt || { echo "FAIL: static job must restore/save the Qt SDK cache"; exit 1; }
+          grep -q -- '-static -static-runtime' scripts/build-qt-static-sdk.ps1 || { echo "FAIL: Qt SDK must use -static -static-runtime (single EXE, no VC runtime DLL)"; exit 1; }
+          grep -q 'DSTATIC_BUILD=ON' /tmp/st.txt || { echo "FAIL: static app build must set -DSTATIC_BUILD=ON"; exit 1; }
+          grep -q 'CMAKE_PREFIX_PATH="C:/Qt/6.8.2-static"' /tmp/st.txt || { echo "FAIL: static app build must use cached C:/Qt/6.8.2-static SDK"; exit 1; }
+          echo "OK: GitHub-hosted static job with cached Release-only static Qt SDK (single EXE, no runtime deps)"
 
       - name: 汇总
         run: echo "✅ 全部 53 项约束检查通过"
@@ -1103,76 +1110,67 @@ jobs:
           path: RemiliaPet_Qt6-linux-arm64.tar.gz
 
   # ===================================================================
-  # Windows x64 静态版 (NAS runner)
+  # Windows x64 静态版 (GitHub-hosted windows-2022 + 缓存的 Release-only 静态 Qt SDK)
   # ===================================================================
   static:
     name: Windows x64 静态版
     needs: [checks, deepsec]
-    # 编译触发与动态 job 一致（push master / PR / tag / dispatch），仅 fork PR 被护栏拦截；
+    # 编译触发与动态 job 一致（push master / 同仓 PR / tag），fork PR 不执行；
     # 发布仍由 release-static job 的 tag 门禁控制，本 job 只编译+上传构件
-    if: github.repository == 'kxgx/remilia_pet_qt' && (needs.checks.outputs.code == 'true' || startsWith(github.ref, 'refs/tags/'))
-    runs-on: [self-hosted, Windows, X64, nas]
+    if: github.repository == 'kxgx/remilia_pet_qt' && (needs.checks.outputs.code == 'true' || startsWith(github.ref, 'refs/tags/')) && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.fork == false)
+    runs-on: windows-2022
     permissions:
       actions: write
       contents: read
     defaults:
       run:
-        # NAS runner 的 PowerShell ExecutionPolicy 可能为 Restricted，导致步骤脚本无法加载；
-        # 统一用 Bypass 执行（根治：在 NAS 上以管理员运行
-        #   Set-ExecutionPolicy -ExecutionPolicy RemoteSigned -Scope LocalMachine）
-        shell: 'powershell -ExecutionPolicy Bypass -command ". ''{0}''"'
+        shell: pwsh
     steps:
-      - name: 安全护栏（禁止 fork PR 在本 runner 执行）
-        run: |
-          # NOTE: script content must stay ASCII — Windows PowerShell 5.1 reads .ps1 as ANSI
-          if ("$env:GITHUB_EVENT_NAME" -eq 'pull_request') {
-            $ev = Get-Content $env:GITHUB_EVENT_PATH | ConvertFrom-Json
-            if ($ev.pull_request.head.repo.fork) { throw "SECURITY: fork PRs are not allowed on the NAS runner" }
-          }
       - uses: actions/checkout@v5
 
-      - name: 添加 Git usr/bin 到 PATH
-        run: echo "C:\Program Files\Git\usr\bin" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+      - name: 恢复静态 Qt SDK 缓存
+        id: qt-sdk-cache
+        uses: actions/cache/restore@v5
+        with:
+          path: C:/Qt/6.8.2-static
+          key: qt-static-6.8.2-msvc2022-release-v1
 
-      - name: 清理源码（保留 dist-static）
+      - name: 构建静态 Qt SDK（缓存未命中）
+        if: steps.qt-sdk-cache.outputs.cache-hit != 'true'
+        shell: cmd
         run: |
-          # runner 服务账号（NETWORK SERVICE）与工作区属主（xg\xgxv）不一致时 git 报 dubious ownership
-          git config --global --add safe.directory "$env:GITHUB_WORKSPACE"
-          git clean -xdf -e dist-static
+          for /f "usebackq tokens=*" %%i in (`"%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath`) do set "VSDIR=%%i"
+          if not defined VSDIR (echo Visual Studio C++ tools not found & exit /b 1)
+          call "%VSDIR%\VC\Auxiliary\Build\vcvars64.bat"
+          powershell -NoProfile -ExecutionPolicy Bypass -File scripts\build-qt-static-sdk.ps1 -Prefix C:/Qt/6.8.2-static -WorkDir C:/qt-static-build
 
-      - name: 配置 CMake
+      - name: 保存静态 Qt SDK 缓存
+        if: steps.qt-sdk-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v5
+        with:
+          path: C:/Qt/6.8.2-static
+          key: qt-static-6.8.2-msvc2022-release-v1
+
+      - name: 配置 CMake（静态 Qt SDK）
         run: |
-          New-Item -ItemType Directory -Force -Path C:/remilia_build
-          # full-static triplet (/MT): single EXE with no runtime DLL dependency
-          # (clear the old build dir once when switching away from the static-md triplet)
-          if (Test-Path C:/remilia_build/static/CMakeCache.txt) {
-            if (Select-String -Path C:/remilia_build/static/CMakeCache.txt -Pattern 'x64-windows-static-md' -Quiet) {
-              Write-Host "old static-md cache detected, clearing build dir"
-              Remove-Item -Recurse -Force C:/remilia_build/static
-            } elseif (-not (Select-String -Path C:/remilia_build/static/CMakeCache.txt -Pattern 'VCPKG_OVERLAY_TRIPLETS' -Quiet)) {
-              Write-Host "old build cache without Release-only vcpkg overlay detected, clearing build dir"
-              Remove-Item -Recurse -Force C:/remilia_build/static
-            }
-          }
-          cmake -B C:/remilia_build/static -S . -G "Visual Studio 17 2022" -T version=14.44 `
-            -DVCPKG_TARGET_TRIPLET=x64-windows-static `
-            -DVCPKG_OVERLAY_TRIPLETS="$env:GITHUB_WORKSPACE/deploy/vcpkg-triplets" `
-            -DVCPKG_INSTALL_OPTIONS=--clean-after-build `
-            -DCMAKE_TOOLCHAIN_FILE="C:/vcpkg/scripts/buildsystems/vcpkg.cmake"
+          cmake -B build-static -S . -G "Visual Studio 17 2022" `
+            -DCMAKE_PREFIX_PATH="C:/Qt/6.8.2-static" `
+            -DSTATIC_BUILD=ON `
+            -DCMAKE_COMPILE_WARNING_AS_ERROR=ON
 
       - name: 编译
-        run: cmake --build C:/remilia_build/static --config Release --parallel
+        run: cmake --build build-static --config Release --parallel
 
       - name: 准备 dist-static 目录
         run: New-Item -ItemType Directory -Force -Path dist-static
 
       - name: 复制便携版 exe
-        run: Copy-Item C:/remilia_build/static/Release/*.exe dist-static/
+        run: Copy-Item build-static/Release/*.exe dist-static/
 
       - name: 编译安装器 (Inno Setup)
         run: |
           $iscc = $null
-          foreach ($p in @("C:\Program Files (x86)\Inno Setup 6\iscc.exe", "$env:LOCALAPPDATA\InnoSetup\iscc.exe")) {
+          foreach ($p in @("C:\Program Files (x86)\Inno Setup 6\iscc.exe", "C:\Program Files\Inno Setup 6\iscc.exe", "$env:LOCALAPPDATA\InnoSetup\iscc.exe")) {
             if (Test-Path $p) { $iscc = $p; break }
           }
           if (-not $iscc) {
@@ -1193,7 +1191,8 @@ jobs:
               throw "Inno Setup silent install failed (iscc.exe not found)"
             }
           }
-          & $iscc /DBuildDir="C:\remilia_build\static\Release" installer.iss
+          $buildDir = Join-Path $env:GITHUB_WORKSPACE 'build-static\Release'
+          & $iscc "/DBuildDir=$buildDir" installer.iss
           $setupExe = Get-ChildItem -Path Output -Filter "*Setup*.exe" | Select-Object -First 1
           Copy-Item $setupExe.FullName dist-static/RemiliaPet_Qt6-windows-x64-static-Setup.exe
           Write-Host "Installer: $($setupExe.Name) -> dist-static/RemiliaPet_Qt6-windows-x64-static-Setup.exe"
@@ -1206,18 +1205,6 @@ jobs:
         with:
           name: RemiliaPet_Qt6-win-x64-static
           path: dist-static/
-
-      - name: 清理 vcpkg 中间产物（保留 installed 与二进制缓存）
-        if: always()
-        run: |
-          # Release-only overlay + --clean-after-build keep buildtrees/packages/downloads small;
-          # this also clears leftovers from older runs while keeping installed/ and binary cache.
-          foreach ($p in @('C:\vcpkg\buildtrees', 'C:\vcpkg\packages', 'C:\vcpkg\downloads')) {
-            if (Test-Path $p) {
-              Get-ChildItem -LiteralPath $p -Force -ErrorAction SilentlyContinue | Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
-              Write-Host "Cleaned $p"
-            }
-          }
 
   # ===================================================================
   # Release - 动态版
@@ -1301,20 +1288,20 @@ jobs:
     name: 发布到 Gitee
     needs: [win-x64, mac-x64, mac-arm64, linux-x64, linux-arm64, static]
     if: always() && startsWith(github.ref, 'refs/tags/') && github.repository == 'kxgx/remilia_pet_qt'
-    runs-on: [self-hosted, Windows, X64, nas]
+    runs-on: windows-latest
     permissions:
       actions: read
       contents: read
     defaults:
       run:
-        # 同 static job：NAS runner 的 ExecutionPolicy 为 Restricted，需 Bypass
+        # Windows PowerShell 5.1 需要 Bypass 执行 *.ps1 步骤
         shell: 'powershell -ExecutionPolicy Bypass -command ". ''{0}''"'
     steps:
       - name: 安全护栏（禁止 PR / 非 tag 触发在本 runner 执行）
         run: |
           # NOTE: script content must stay ASCII — Windows PowerShell 5.1 reads .ps1 as ANSI
-          if ("$env:GITHUB_EVENT_NAME" -eq 'pull_request') { throw "SECURITY: pull_request events are not allowed on the NAS runner" }
-          if ("$env:GITHUB_REF" -notlike 'refs/tags/v*' -and "$env:GITHUB_EVENT_NAME" -ne 'workflow_dispatch') { throw "SECURITY: only tag pushes or manual dispatch are allowed on the NAS runner" }
+          if ("$env:GITHUB_EVENT_NAME" -eq 'pull_request') { throw "SECURITY: pull_request events are not allowed in the Gitee release job" }
+          if ("$env:GITHUB_REF" -notlike 'refs/tags/v*' -and "$env:GITHUB_EVENT_NAME" -ne 'workflow_dispatch') { throw "SECURITY: only tag pushes or manual dispatch are allowed in the Gitee release job" }
       - uses: actions/download-artifact@v7
         with:
           pattern: RemiliaPet_Qt6-**

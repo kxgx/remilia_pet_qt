@@ -1,9 +1,9 @@
-﻿; Inno Setup 安装脚本 — 蕾米埃尔桌宠
+; Inno Setup 安装脚本 — 蕾米埃尔桌宠
 ; 用法: iscc installer.iss
-; CI 用法: iscc /DBuildDir="C:\remilia_build\static\Release" installer.iss
+; CI 用法: iscc /DBuildDir="<repo>\build-static\Release" installer.iss
 
 #ifndef BuildDir
-#define BuildDir "C:\remilia_build\static\Release"
+#define BuildDir "build-static\Release"
 #endif
 
 #define MyAppName "蕾米埃尔桌宠"
