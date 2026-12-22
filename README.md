@@ -152,7 +152,9 @@ resources/          ← 替换资源根目录（也支持中文名"资源"）
 
 ## 静态编译版本
 
-> 由于 vcpkg 编译 Qt 静态库的中间产物体积超过 19 GB，超出 GitHub Actions 缓存上限（10 GB），静态链接版本无法使用 GitHub 托管 runner。CI 上通过自托管 runner（NAS Windows 虚拟机）完成静态构建（本地也可编译）。
+> 静态链接版本仍需单文件全静态 EXE，因此继续使用 vcpkg 编译的 Qt 静态库。vcpkg 默认同时编译 Release+Debug，旧流程的 `buildtrees/packages/downloads` 中间产物超过 19 GB（超出 GitHub Actions 缓存上限 10 GB），所以 CI 仍由自托管 runner（NAS Windows 虚拟机）完成静态构建（本地也可编译）。
+>
+> 为压低磁盘占用，仓库提供 Release-only overlay triplet [`deploy/vcpkg-triplets/x64-windows-static.cmake`](deploy/vcpkg-triplets/x64-windows-static.cmake)（只编 Release，跳过未使用的 Debug），并在编译参数启用 `--clean-after-build`、job 末尾自动清理 `buildtrees/packages/downloads`，只保留 `installed` 与 vcpkg 二进制缓存。首次全量重建仍需要较大的临时空间（约为原双配置的一半），构建完成后占用显著下降。
 
 ### 编译环境要求
 
@@ -160,9 +162,9 @@ resources/          ← 替换资源根目录（也支持中文名"资源"）
 |------|----------|
 | Visual Studio | 2022（含 MSVC v14.44 工具集 + Windows SDK 10.0.26100） |
 | CMake | 3.16+ |
-| vcpkg | 最新版，安装 `qtbase[gui,widgets,jpeg,png,network]` |
+| vcpkg | 最新版，安装 `qtbase[gui,widgets,jpeg,png,network]`（配合 `deploy/vcpkg-triplets` 的 Release-only overlay） |
 | Inno Setup | 6.x（仅打包安装器时需要） |
-| 磁盘空间 | 至少 30 GB（vcpkg 编译 Qt 约 19 GB + 构建约 2 GB） |
+| 磁盘空间 | 首次全量重建预留约 10–15 GB 临时空间（仅 Release；旧双配置约 19 GB+）；构建后自动清理中间产物，常驻仅保留 `installed` 与二进制缓存 |
 
 ### 当前支持平台
 
@@ -182,12 +184,19 @@ resources/          ← 替换资源根目录（也支持中文名"资源"）
 ### 本地编译步骤
 
 ```powershell
-# 1. 安装 vcpkg 并编译 Qt 静态库（首次约 1-2 小时）
-vcpkg install qtbase[gui,widgets,jpeg,png,network] --triplet x64-windows-static
+# 1. 安装 vcpkg 并编译 Qt 静态库（首次约 1-2 小时；请在仓库外目录执行，避免触发 manifest 模式）
+vcpkg install qtbase[gui,widgets,jpeg,png,network] --triplet x64-windows-static `
+  --overlay-triplets="<仓库路径>/deploy/vcpkg-triplets" --clean-after-build
+
+# 已有旧缓存时，可一次性清理中间产物（保留 installed 与二进制缓存）：
+# Remove-Item -Recurse -Force C:\vcpkg\buildtrees,C:\vcpkg\packages,C:\vcpkg\downloads -ErrorAction SilentlyContinue
 
 # 2. 配置 CMake
 cmake -B build-static -S . -G "Visual Studio 17 2022" -T version=14.44 `
   -DVCPKG_TARGET_TRIPLET=x64-windows-static `
+  -DVCPKG_OVERLAY_TRIPLETS="<仓库路径>/deploy/vcpkg-triplets" `
+  -DVCPKG_INSTALL_OPTIONS=--clean-after-build `
+  -DVCPKG_MANIFEST_MODE=OFF `
   -DCMAKE_TOOLCHAIN_FILE="C:/vcpkg/scripts/buildsystems/vcpkg.cmake"
 
 # 3. 编译
