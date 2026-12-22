@@ -10,6 +10,28 @@
 
 const QColor PINK(255, 141, 161);
 
+// Shared validation for user-entered item names (createItem / renameSelected):
+// trims the input, rejects empty / "." / ".." / path separators / drive letters /
+// absolute paths, and verifies the resulting path's parent is still targetDir.
+static bool validateItemName(const QString &input, const QDir &targetDir, QString *trimmedName, QString *newPath)
+{
+    const QString name = input.trimmed();
+    if (trimmedName)
+        *trimmedName = name;
+    if (name.isEmpty() || name == QStringLiteral(".") || name == QStringLiteral(".."))
+        return false;
+    if (name.contains(QLatin1Char('/')) || name.contains(QLatin1Char('\\')) || name.contains(QLatin1Char(':')))
+        return false;
+    if (QDir::isAbsolutePath(name) || QFileInfo(name).isAbsolute())
+        return false;
+    const QString full = targetDir.absoluteFilePath(name);
+    if (QFileInfo(full).absoluteDir().absolutePath() != targetDir.absolutePath())
+        return false;
+    if (newPath)
+        *newPath = full;
+    return true;
+}
+
 // Tree view that paints a translucent pink band over the drop target row while dragging.
 class DropHighlightTree : public QTreeView
 {
@@ -583,10 +605,18 @@ void InAppFileDialog::renameSelected()
                                             oldName,
                                             &ok);
 
+    newName = newName.trimmed();
     if (!ok || newName.isEmpty() || newName == oldName)
         return;
 
-    QString newPath = fi.absoluteDir().absoluteFilePath(newName);
+    QString newPath;
+    if (!validateItemName(newName, fi.absoluteDir(), &newName, &newPath))
+    {
+        QMessageBox::warning(this,
+                             QString::fromUtf8("\u91cd\u547d\u540d\u5931\u8d25"),                   // 重命名失败
+                             QString::fromUtf8("\u65e0\u6cd5\u91cd\u547d\u540d: %1").arg(newName)); // 无法重命名: %1
+        return;
+    }
     if (QFile::exists(newPath))
     {
         QMessageBox::warning(this,
@@ -632,7 +662,8 @@ void InAppFileDialog::createItem(bool folder)
     name = name.trimmed();
     if (name.isEmpty())
         return;
-    if (name.contains(QLatin1Char('/')) || name.contains(QLatin1Char('\\')))
+    QString full;
+    if (!validateItemName(name, QDir(currentPath()), &name, &full))
     {
         QMessageBox::warning(this,
                              QString::fromUtf8("\u521b\u5efa\u5931\u8d25"),                // 创建失败
@@ -640,7 +671,6 @@ void InAppFileDialog::createItem(bool folder)
         return;
     }
 
-    QString full = QDir(currentPath()).absoluteFilePath(name);
     if (QFile::exists(full))
     {
         QMessageBox::warning(this,
