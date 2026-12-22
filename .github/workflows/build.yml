@@ -876,7 +876,7 @@ jobs:
           SYSTEMD
           cat > $DEB/DEBIAN/control << 'CONTROL'
           Package: remilia-pet
-          Version: 1.0.9
+          Version: 1.1.1
           Section: utils
           Priority: optional
           Architecture: amd64
@@ -1054,7 +1054,7 @@ jobs:
           SYSTEMD
           cat > $DEB/DEBIAN/control << 'CONTROL'
           Package: remilia-pet
-          Version: 1.0.9
+          Version: 1.1.1
           Section: utils
           Priority: optional
           Architecture: arm64
