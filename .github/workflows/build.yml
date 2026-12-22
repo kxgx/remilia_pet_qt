@@ -259,13 +259,13 @@ jobs:
           echo "=== fromUtf8 ==="
           while read -r str; do
             [ -z "$str" ] && continue
-            if ! grep -qF "$str" 项目约束文件.md; then
+            if ! grep -qF "$str" docs/项目约束文件.md; then
               echo "UNREGISTERED fromUtf8: $str"
               FAIL=1
             fi
           done < /tmp/code.txt
           if [ "$FAIL" = "1" ]; then
-            echo "请更新 项目约束文件.md §1.15 Unicode 字符码表"
+            echo "请更新 docs/项目约束文件.md §1.15 Unicode 字符码表"
             exit 1
           fi
           echo "OK: Unicode 字符码表与源码一致 (fromUtf8:$(wc -l < /tmp/code.txt))"
