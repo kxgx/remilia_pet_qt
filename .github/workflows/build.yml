@@ -707,12 +707,12 @@ jobs:
           cmake -B build -S . -G "Ninja" \
             -DCMAKE_BUILD_TYPE=Release \
             -DCMAKE_COMPILE_WARNING_AS_ERROR=ON \
-            -DCMAKE_PREFIX_PATH="$env:QT_ROOT_DIR"
+            -DCMAKE_PREFIX_PATH="${{ env.QT_ROOT_DIR }}"
       - name: 编译
         run: cmake --build build --parallel
       - name: 用 macdeployqt 打包 .app
         run: |
-          $env:QT_ROOT_DIR/bin/macdeployqt build/蕾米埃尔桌宠_Qt6.app -verbose=1
+          ${{ env.QT_ROOT_DIR }}/bin/macdeployqt build/蕾米埃尔桌宠_Qt6.app -verbose=1
       - name: 创建 DMG
         run: |
           brew install create-dmg
@@ -759,12 +759,12 @@ jobs:
           cmake -B build -S . -G "Ninja" \
             -DCMAKE_BUILD_TYPE=Release \
             -DCMAKE_COMPILE_WARNING_AS_ERROR=ON \
-            -DCMAKE_PREFIX_PATH="$env:QT_ROOT_DIR"
+            -DCMAKE_PREFIX_PATH="${{ env.QT_ROOT_DIR }}"
       - name: 编译
         run: cmake --build build --parallel
       - name: 用 macdeployqt 打包 .app
         run: |
-          $env:QT_ROOT_DIR/bin/macdeployqt build/蕾米埃尔桌宠_Qt6.app -verbose=1
+          ${{ env.QT_ROOT_DIR }}/bin/macdeployqt build/蕾米埃尔桌宠_Qt6.app -verbose=1
       - name: 创建 DMG
         run: |
           brew install create-dmg
@@ -820,7 +820,6 @@ jobs:
           echo "OK: working tree clean after build"
       - name: 打包 .deb + .rpm + tar.gz
         run: |
-          set -x
           wget -q https://github.com/linuxdeploy/linuxdeploy/releases/download/continuous/linuxdeploy-x86_64.AppImage
           wget -q https://github.com/linuxdeploy/linuxdeploy-plugin-qt/releases/download/continuous/linuxdeploy-plugin-qt-x86_64.AppImage
           chmod +x linuxdeploy*.AppImage
@@ -843,7 +842,7 @@ jobs:
             --icon-file AppDir/usr/share/icons/hicolor/256x256/apps/remilia-pet.png \
             --plugin qt || LD_RC=$?
           if [ "$LD_RC" -ne 0 ]; then
-            echo "WARNING: linuxdeploy exited $LD_RC after deploying AppDir (known Ubuntu 26.04 AppRun symlink issue); validating AppDir"
+            echo "WARNING: linuxdeploy exited $LD_RC after deploying AppDir; validating AppDir"
           fi
           test -x "AppDir/usr/bin/蕾米埃尔桌宠_Qt6" || { echo "FAIL: app binary missing in AppDir"; exit 1; }
           test -f "AppDir/usr/bin/qt.conf" || { echo "FAIL: qt.conf missing in AppDir"; exit 1; }
@@ -852,12 +851,12 @@ jobs:
           fi
           ls -l AppDir/AppRun
           mkdir -p AppDir/usr/plugins/platforms
-          cp /usr/lib/x86_64-linux-gnu/qt6/plugins/platforms/libqwayland-*.so AppDir/usr/plugins/platforms/ 2>/dev/null; true
-          cp -r /usr/lib/x86_64-linux-gnu/qt6/plugins/wayland-shell-integration AppDir/usr/plugins/ 2>/dev/null; true
-          cp -r /usr/lib/x86_64-linux-gnu/qt6/plugins/wayland-graphics-integration-client AppDir/usr/plugins/ 2>/dev/null; true
-          cp -r /usr/lib/x86_64-linux-gnu/qt6/plugins/wayland-decoration-client AppDir/usr/plugins/ 2>/dev/null; true
-          cp /usr/lib/x86_64-linux-gnu/libQt6WaylandClient.so* AppDir/usr/lib/ 2>/dev/null; true
-          cp /usr/lib/x86_64-linux-gnu/libQt6WaylandEglClientHwIntegration.so* AppDir/usr/lib/ 2>/dev/null; true
+          cp /usr/lib/x86_64-linux-gnu/qt6/plugins/platforms/libqwayland-*.so AppDir/usr/plugins/platforms/ 2>/dev/null || true
+          cp -r /usr/lib/x86_64-linux-gnu/qt6/plugins/wayland-shell-integration AppDir/usr/plugins/ 2>/dev/null || true
+          cp -r /usr/lib/x86_64-linux-gnu/qt6/plugins/wayland-graphics-integration-client AppDir/usr/plugins/ 2>/dev/null || true
+          cp -r /usr/lib/x86_64-linux-gnu/qt6/plugins/wayland-decoration-client AppDir/usr/plugins/ 2>/dev/null || true
+          cp /usr/lib/x86_64-linux-gnu/libQt6WaylandClient.so* AppDir/usr/lib/ 2>/dev/null || true
+          cp /usr/lib/x86_64-linux-gnu/libQt6WaylandEglClientHwIntegration.so* AppDir/usr/lib/ 2>/dev/null || true
           cat > AppDir/remilia-pet << 'LAUNCHER'
           #!/bin/bash
           export LD_LIBRARY_PATH="/opt/remilia-pet/lib:/opt/remilia-pet/usr/lib:$LD_LIBRARY_PATH"
@@ -1009,7 +1008,6 @@ jobs:
         run: cmake --build build --parallel
       - name: 打包 .deb + .rpm + tar.gz
         run: |
-          set -x
           wget -q https://github.com/linuxdeploy/linuxdeploy/releases/download/continuous/linuxdeploy-aarch64.AppImage
           wget -q https://github.com/linuxdeploy/linuxdeploy-plugin-qt/releases/download/continuous/linuxdeploy-plugin-qt-aarch64.AppImage
           chmod +x linuxdeploy*.AppImage
@@ -1032,7 +1030,7 @@ jobs:
             --icon-file AppDir/usr/share/icons/hicolor/256x256/apps/remilia-pet.png \
             --plugin qt || LD_RC=$?
           if [ "$LD_RC" -ne 0 ]; then
-            echo "WARNING: linuxdeploy exited $LD_RC after deploying AppDir (known Ubuntu 26.04 AppRun symlink issue); validating AppDir"
+            echo "WARNING: linuxdeploy exited $LD_RC after deploying AppDir; validating AppDir"
           fi
           test -x "AppDir/usr/bin/蕾米埃尔桌宠_Qt6" || { echo "FAIL: app binary missing in AppDir"; exit 1; }
           test -f "AppDir/usr/bin/qt.conf" || { echo "FAIL: qt.conf missing in AppDir"; exit 1; }
@@ -1041,12 +1039,12 @@ jobs:
           fi
           ls -l AppDir/AppRun
           mkdir -p AppDir/usr/plugins/platforms
-          cp /usr/lib/aarch64-linux-gnu/qt6/plugins/platforms/libqwayland-*.so AppDir/usr/plugins/platforms/ 2>/dev/null; true
-          cp -r /usr/lib/aarch64-linux-gnu/qt6/plugins/wayland-shell-integration AppDir/usr/plugins/ 2>/dev/null; true
-          cp -r /usr/lib/aarch64-linux-gnu/qt6/plugins/wayland-graphics-integration-client AppDir/usr/plugins/ 2>/dev/null; true
-          cp -r /usr/lib/aarch64-linux-gnu/qt6/plugins/wayland-decoration-client AppDir/usr/plugins/ 2>/dev/null; true
-          cp /usr/lib/aarch64-linux-gnu/libQt6WaylandClient.so* AppDir/usr/lib/ 2>/dev/null; true
-          cp /usr/lib/aarch64-linux-gnu/libQt6WaylandEglClientHwIntegration.so* AppDir/usr/lib/ 2>/dev/null; true
+          cp /usr/lib/aarch64-linux-gnu/qt6/plugins/platforms/libqwayland-*.so AppDir/usr/plugins/platforms/ 2>/dev/null || true
+          cp -r /usr/lib/aarch64-linux-gnu/qt6/plugins/wayland-shell-integration AppDir/usr/plugins/ 2>/dev/null || true
+          cp -r /usr/lib/aarch64-linux-gnu/qt6/plugins/wayland-graphics-integration-client AppDir/usr/plugins/ 2>/dev/null || true
+          cp -r /usr/lib/aarch64-linux-gnu/qt6/plugins/wayland-decoration-client AppDir/usr/plugins/ 2>/dev/null || true
+          cp /usr/lib/aarch64-linux-gnu/libQt6WaylandClient.so* AppDir/usr/lib/ 2>/dev/null || true
+          cp /usr/lib/aarch64-linux-gnu/libQt6WaylandEglClientHwIntegration.so* AppDir/usr/lib/ 2>/dev/null || true
           cat > AppDir/remilia-pet << 'LAUNCHER'
           #!/bin/bash
           export LD_LIBRARY_PATH="/opt/remilia-pet/lib:/opt/remilia-pet/usr/lib:$LD_LIBRARY_PATH"
@@ -1463,13 +1461,13 @@ jobs:
       - name: 配置 CMake
         run: |
           cmake -B build -S . -G "Visual Studio 18 2026" -A ARM64 `
-            -DCMAKE_PREFIX_PATH="$env:QT_ROOT_DIR" `
+            -DCMAKE_PREFIX_PATH="${{ env.QT_ROOT_DIR }}" `
             -DCMAKE_COMPILE_WARNING_AS_ERROR=ON
       - name: 编译
         run: cmake --build build --config Release --parallel
       - name: 部署 Qt 动态库
         run: |
-          & "$env:QT_ROOT_DIR/bin/windeployqt" build/Release/蕾米埃尔桌宠_Qt6.exe --release --no-translations
+          & "${{ env.QT_ROOT_DIR }}/bin/windeployqt" build/Release/蕾米埃尔桌宠_Qt6.exe --release --no-translations
       - name: 打包 zip
         run: |
           New-Item -ItemType Directory -Force -Path dist
