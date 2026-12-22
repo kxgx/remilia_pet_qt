@@ -3,7 +3,7 @@
 #include <QApplication>
 #include <QIcon>
 #include "petwindow.h"
-#ifdef Q_OS_MAC
+#ifdef Q_OS_MACOS
 #include <objc/objc.h>
 #include <objc/message.h>
 #endif
@@ -20,7 +20,7 @@ int main(int argc, char *argv[])
     app.setWindowIcon(QIcon(":/icon.png"));
     app.setQuitOnLastWindowClosed(false);
 
-#ifdef Q_OS_MAC
+#ifdef Q_OS_MACOS
     // Hide Dock icon, keep menu bar tray
     Class nsapp = (Class)objc_getClass("NSApplication");
     if (nsapp)
