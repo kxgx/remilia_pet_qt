@@ -1,6 +1,7 @@
 // petwindow.cpp — 桌面宠物主窗口 DesktopPet 实现
 // 包含 GIF 状态机、托盘、设置、各功能侧窗类定义，以及资源覆盖目录的
 // 扫描（loadOverrides）、文件监听（QFileSystemWatcher）与即时重载（applyResourceChanges）。
+// macOS ARM64 由 Intel runner 交叉编译（Qt universal2 + CMAKE_OSX_ARCHITECTURES=arm64，见 build.yml）。
 #include "petwindow.h"
 
 #include <QApplication>
