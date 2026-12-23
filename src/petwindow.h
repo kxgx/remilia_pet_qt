@@ -19,6 +19,7 @@ class DrawEffectWindow;
 class DrawingEffectWindow;
 class TimerWindow;
 class VolumeSliderWindow;
+class AppearanceWindow;
 class AuthorWindow;
 class ResourceWindow;
 class KeyDisplayWindow;
@@ -26,6 +27,8 @@ class GamepadWindow;
 class GamepadKeyWindow;
 class MusicWindow;
 class QFileSystemWatcher;
+class QMenu;
+class QScreen;
 
 class DesktopPet : public QLabel
 {
@@ -35,6 +38,7 @@ class DesktopPet : public QLabel
     friend class DrawingEffectWindow;
     friend class TimerWindow;
     friend class VolumeSliderWindow;
+    friend class AppearanceWindow;
     friend class AuthorWindow;
     friend class ResourceWindow;
     friend class KeyDisplayWindow;
@@ -67,6 +71,25 @@ class DesktopPet : public QLabel
     {
         return m_volume;
     }
+    int petOpacity() const
+    {
+        return m_petOpacity;
+    }
+    int colorHue() const
+    {
+        return m_colorHue;
+    }
+    int colorSaturation() const
+    {
+        return m_colorSaturation;
+    }
+    int colorBrightness() const
+    {
+        return m_colorBrightness;
+    }
+    // 外观调节（实时生效；取值范围在实现内钳位）
+    void setPetOpacity(int percent);
+    void setGlobalColor(int hue, int saturation, int brightness);
     void updateSideWindowPositions();
 
     // Re-apply resource overrides after files changed in the in-app file manager
@@ -110,6 +133,7 @@ class DesktopPet : public QLabel
     void startTimerFeature();
     void startDrawingFeature();
     void startVolumeFeature();
+    void startAppearanceFeature();
     void startAuthorFeature();
     void startResourceFeature();
     void toggleStayOnTop();
@@ -152,6 +176,12 @@ class DesktopPet : public QLabel
     void reloadSounds();
     QString resolveSoundSource(const QString &fileName) const;
 
+    // 外观调节：桌宠透明度（20–100）+ 全局颜色（色相/饱和度/亮度，作用于所有宠物帧）
+    int m_petOpacity = 100;
+    int m_colorHue = 0;
+    int m_colorSaturation = 100;
+    int m_colorBrightness = 100;
+
     // Idle timer
     QTimer *m_idleTimer = nullptr;
     QTimer *m_scaleTimer = nullptr;
@@ -181,6 +211,7 @@ class DesktopPet : public QLabel
     QPointer<QWidget> m_timerWindow;
     QPointer<QWidget> m_drawingWindow;
     QPointer<QWidget> m_volumeWindow;
+    QPointer<QWidget> m_appearanceWindow;
     QPointer<QWidget> m_authorWindow;
     QPointer<QWidget> m_resourceWindow;
 
@@ -221,6 +252,13 @@ class DesktopPet : public QLabel
     QTimer *m_screenMoveTimer = nullptr;
     void startScreenTracking();
     void applyRelativePosition();
+
+    // 显示器常驻：空 = 自动跟随当前屏幕；否则为 QScreen::name()（无名屏为 #序号）
+    QString m_pinnedScreen;
+    QMenu *m_trayScreenMenu = nullptr;
+    QScreen *pinnedScreenOrNull() const;
+    void populateScreenMenu(QMenu *menu);
+    void setPinnedScreen(const QString &key);
 
     // Watches the resource directories so external changes apply immediately too
     QFileSystemWatcher *m_resourceWatcher = nullptr;
