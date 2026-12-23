@@ -43,6 +43,7 @@
 #include <QWindow>
 #include <QFileDialog>
 #include <QDesktopServices>
+#include <cmath>
 #include "inappfiledialog.h"
 #include "resourcewindow.h"
 #include "keydisplaywindow.h"
@@ -50,6 +51,57 @@
 
 // 键位显示钩子回调的桌宠实例（构造函数中赋值，声明须在构造函数之前）
 static DesktopPet *s_keyPet = nullptr;
+
+static QString screenKey(QScreen *screen)
+{
+    if (!screen)
+        return QString();
+    if (!screen->name().isEmpty())
+        return screen->name();
+    return QString("#%1").arg(QGuiApplication::screens().indexOf(screen));
+}
+
+// 全局颜色：色相旋转 + 饱和度 + 亮度，3×3 RGB 矩阵（W3C filter 同款系数），保留 alpha。
+// 在 manualPaintFrame 中对每一帧应用，因此覆盖所有状态、全部帧与资源替换后的 GIF。
+static void applyColorAdjustment(QImage &image, int hueDegrees, int saturationPercent, int brightnessPercent)
+{
+    if (image.isNull() || (hueDegrees == 0 && saturationPercent == 100 && brightnessPercent == 100))
+        return;
+    const double hue = hueDegrees * 3.14159265358979323846 / 180.0;
+    const double hc = std::cos(hue), hs = std::sin(hue);
+    const double sat = saturationPercent / 100.0;
+    const double bri = brightnessPercent / 100.0;
+    const double H[3][3] = {
+        {0.213 + hc * 0.787 - hs * 0.213, 0.715 - hc * 0.715 - hs * 0.715, 0.072 - hc * 0.072 + hs * 0.928},
+        {0.213 - hc * 0.213 + hs * 0.143, 0.715 + hc * 0.285 + hs * 0.140, 0.072 - hc * 0.072 - hs * 0.283},
+        {0.213 - hc * 0.213 - hs * 0.787, 0.715 - hc * 0.715 + hs * 0.715, 0.072 + hc * 0.928 + hs * 0.072}};
+    const double S[3][3] = {
+        {0.213 + 0.787 * sat, 0.715 - 0.715 * sat, 0.072 - 0.072 * sat},
+        {0.213 - 0.213 * sat, 0.715 + 0.285 * sat, 0.072 - 0.072 * sat},
+        {0.213 - 0.213 * sat, 0.715 - 0.715 * sat, 0.072 + 0.928 * sat}};
+    double M[3][3];
+    for (int i = 0; i < 3; i++)
+        for (int j = 0; j < 3; j++)
+            M[i][j] = bri * (H[i][0] * S[0][j] + H[i][1] * S[1][j] + H[i][2] * S[2][j]);
+
+    for (int y = 0; y < image.height(); y++)
+    {
+        QRgb *line = reinterpret_cast<QRgb *>(image.scanLine(y));
+        for (int x = 0; x < image.width(); x++)
+        {
+            const QRgb px = line[x];
+            const int alpha = qAlpha(px);
+            if (alpha == 0)
+                continue;
+            const double r = qRed(px), g = qGreen(px), b = qBlue(px);
+            const int nr = qBound(0, qRound(M[0][0] * r + M[0][1] * g + M[0][2] * b), 255);
+            const int ng = qBound(0, qRound(M[1][0] * r + M[1][1] * g + M[1][2] * b), 255);
+            const int nb = qBound(0, qRound(M[2][0] * r + M[2][1] * g + M[2][2] * b), 255);
+            line[x] = qRgba(nr, ng, nb, alpha);
+        }
+    }
+}
+
 #include <QFileInfo>
 #ifdef Q_OS_WIN
 #include <windows.h>
@@ -815,6 +867,232 @@ class VolumeSliderWindow : public QWidget
     QLabel *m_volLabel = nullptr;
 };
 
+// ========== AppearanceWindow ==========
+class AppearanceWindow : public QWidget
+{
+    public:
+    AppearanceWindow(DesktopPet *pet, float scale)
+        : QWidget(nullptr, Qt::FramelessWindowHint | Qt::WindowStaysOnTopHint | Qt::Tool), m_pet(pet), m_scale(scale)
+    {
+        setAttribute(Qt::WA_TranslucentBackground);
+        setAttribute(Qt::WA_DeleteOnClose);
+        initUi();
+        updateScaleAndPosition(scale);
+    }
+
+    void updateScaleAndPosition(float scale)
+    {
+        m_scale = scale;
+        const int sw = qMax(260, (int)(340 * scale));
+        const int sh = qMax(210, (int)(260 * scale));
+        setFixedSize(sw, sh);
+        const int pad = 6;
+        const int mlr = qMax(6, (int)(12 * scale)), mtb = qMax(5, (int)(8 * scale));
+        m_mainLayout->setContentsMargins(pad + mlr, pad + mtb, pad + mlr, pad + mtb);
+        m_mainLayout->setSpacing(qMax(3, (int)(6 * scale)));
+        for (QHBoxLayout *row : m_sliderRows)
+            row->setSpacing(qMax(6, (int)(10 * scale)));
+        for (QLabel *label : m_rowLabels)
+            label->setMinimumWidth(qMax(42, (int)(58 * scale)));
+        const int fs = qMax(8, (int)(11 * scale));
+        const int vfs = qMax(8, (int)(10 * scale));
+        const int tfs = qMax(10, (int)(13 * scale));
+        m_titleLabel->setStyleSheet(QString("color:#FF8DA1;font-weight:bold;font-size:%1px;background:transparent;").arg(tfs));
+        const QString labelStyle = QString("color:#FF8DA1;font-weight:bold;font-size:%1px;background:transparent;").arg(fs);
+        for (QLabel *label : {m_opacityLabel, m_globalColorLabel, m_hueLabel, m_saturationLabel, m_brightnessLabel})
+            label->setStyleSheet(labelStyle);
+        const QString valueStyle = QString("color:#fff;font-weight:bold;font-size:%1px;min-width:%2px;background:transparent;").arg(vfs).arg(qMax(34, (int)(44 * scale)));
+        for (QLabel *label : {m_opacityValue, m_hueValue, m_saturationValue, m_brightnessValue})
+            label->setStyleSheet(valueStyle);
+        const int bs = qMax(12, (int)(16 * scale));
+        m_closeBtn->setFixedSize(bs, bs);
+        m_closeBtn->setStyleSheet(QString("QPushButton{background:transparent;color:#FF8DA1;border:1px solid #FF8DA1;border-radius:%1px;font-weight:bold;font-size:%2px;padding:0;}QPushButton:hover{background:#FF8DA1;color:#111;}").arg(bs / 2).arg(qMax(7, (int)(9 * scale))));
+        m_resetBtn->setFixedHeight(qMax(22, (int)(28 * scale)));
+        m_resetBtn->setStyleSheet(QString("QPushButton{background:transparent;color:#FF8DA1;border:1px solid #FF8DA1;border-radius:%1px;font-weight:bold;font-size:%2px;padding:2px %3px;}QPushButton:hover{background:#FF8DA1;color:#111;}").arg(qMax(3, (int)(5 * scale))).arg(vfs).arg(qMax(8, (int)(14 * scale))));
+        const QString sliderStyle = "QSlider::groove:horizontal{height:4px;background:#222;border:1px solid #FF8DA1;border-radius:2px;}"
+                                    "QSlider::sub-page:horizontal{background:#FF8DA1;border-radius:2px;}"
+                                    "QSlider::handle:horizontal{background:#FF8DA1;border:1px solid #fff;width:12px;margin:-5px 0;border-radius:6px;}"
+                                    "QSlider::handle:horizontal:hover{background:#FFA5B5;}";
+        for (QSlider *slider : {m_opacitySlider, m_hueSlider, m_saturationSlider, m_brightnessSlider})
+            slider->setStyleSheet(sliderStyle);
+        positionNearPet();
+    }
+
+    private:
+    void initUi()
+    {
+        m_mainLayout = new QVBoxLayout(this);
+        QHBoxLayout *topBar = new QHBoxLayout();
+        topBar->setContentsMargins(0, 0, 0, 0);
+        m_titleLabel = new QLabel(QString::fromUtf8("\u5916\u89C2\u8C03\u8282"), this);
+        m_closeBtn = new QPushButton(QString::fromUtf8("\u2715"), this);
+        connect(m_closeBtn, &QPushButton::clicked, this, &AppearanceWindow::closeAppearanceWindow);
+        topBar->addWidget(m_titleLabel);
+        topBar->addStretch();
+        topBar->addWidget(m_closeBtn);
+        m_mainLayout->addLayout(topBar);
+
+        m_opacityLabel = new QLabel(QString::fromUtf8("\u900F\u660E\u5EA6"), this);
+        m_opacitySlider = new QSlider(Qt::Horizontal, this);
+        m_opacitySlider->setRange(20, 100);
+        m_opacitySlider->setValue(m_pet->petOpacity());
+        m_opacityValue = new QLabel(this);
+        m_opacityValue->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
+        m_mainLayout->addLayout(makeSliderRow(m_opacityLabel, m_opacitySlider, m_opacityValue));
+
+        m_globalColorLabel = new QLabel(QString::fromUtf8("\u5168\u5C40\u989C\u8272"), this);
+        m_mainLayout->addWidget(m_globalColorLabel);
+
+        m_hueLabel = new QLabel(QString::fromUtf8("\u8272\u76F8"), this);
+        m_hueSlider = new QSlider(Qt::Horizontal, this);
+        m_hueSlider->setRange(-180, 180);
+        m_hueSlider->setValue(m_pet->colorHue());
+        m_hueValue = new QLabel(this);
+        m_hueValue->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
+        m_mainLayout->addLayout(makeSliderRow(m_hueLabel, m_hueSlider, m_hueValue));
+
+        m_saturationLabel = new QLabel(QString::fromUtf8("\u9971\u548C\u5EA6"), this);
+        m_saturationSlider = new QSlider(Qt::Horizontal, this);
+        m_saturationSlider->setRange(0, 200);
+        m_saturationSlider->setValue(m_pet->colorSaturation());
+        m_saturationValue = new QLabel(this);
+        m_saturationValue->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
+        m_mainLayout->addLayout(makeSliderRow(m_saturationLabel, m_saturationSlider, m_saturationValue));
+
+        m_brightnessLabel = new QLabel(QString::fromUtf8("\u4EAE\u5EA6"), this);
+        m_brightnessSlider = new QSlider(Qt::Horizontal, this);
+        m_brightnessSlider->setRange(50, 150);
+        m_brightnessSlider->setValue(m_pet->colorBrightness());
+        m_brightnessValue = new QLabel(this);
+        m_brightnessValue->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
+        m_mainLayout->addLayout(makeSliderRow(m_brightnessLabel, m_brightnessSlider, m_brightnessValue));
+
+        m_resetBtn = new QPushButton(QString::fromUtf8("\u6062\u590D\u9ED8\u8BA4"), this);
+        m_resetBtn->setCursor(Qt::PointingHandCursor);
+        m_mainLayout->addWidget(m_resetBtn, 0, Qt::AlignRight);
+
+        for (QSlider *slider : {m_opacitySlider, m_hueSlider, m_saturationSlider, m_brightnessSlider})
+            slider->setCursor(Qt::PointingHandCursor);
+        m_saveTimer = new QTimer(this);
+        m_saveTimer->setSingleShot(true);
+        m_saveTimer->setInterval(300);
+        connect(m_saveTimer, &QTimer::timeout, this, [this]()
+                { m_pet->saveSettings(); });
+        connect(m_opacitySlider, &QSlider::valueChanged, this, [this](int value)
+                {
+            m_pet->setPetOpacity(value);
+            updateValueLabels();
+            m_saveTimer->start(); });
+        auto colorChanged = [this](int)
+        {
+            m_pet->setGlobalColor(m_hueSlider->value(), m_saturationSlider->value(), m_brightnessSlider->value());
+            updateValueLabels();
+            m_saveTimer->start();
+        };
+        connect(m_hueSlider, &QSlider::valueChanged, this, colorChanged);
+        connect(m_saturationSlider, &QSlider::valueChanged, this, colorChanged);
+        connect(m_brightnessSlider, &QSlider::valueChanged, this, colorChanged);
+        connect(m_resetBtn, &QPushButton::clicked, this, [this]()
+                {
+            m_opacitySlider->setValue(100);
+            m_hueSlider->setValue(0);
+            m_saturationSlider->setValue(100);
+            m_brightnessSlider->setValue(100);
+            m_pet->setPetOpacity(100);
+            m_pet->setGlobalColor(0, 100, 100);
+            updateValueLabels();
+            m_saveTimer->start(); });
+        updateValueLabels();
+    }
+
+    QHBoxLayout *makeSliderRow(QLabel *label, QSlider *slider, QLabel *valueLabel)
+    {
+        QHBoxLayout *row = new QHBoxLayout();
+        row->setSpacing(qMax(6, (int)(10 * m_scale)));
+        label->setMinimumWidth(qMax(42, (int)(58 * m_scale)));
+        m_sliderRows << row;
+        m_rowLabels << label;
+        row->addWidget(label);
+        row->addWidget(slider, 1);
+        row->addWidget(valueLabel);
+        return row;
+    }
+
+    void updateValueLabels()
+    {
+        m_opacityValue->setText(QString("%1%").arg(m_pet->petOpacity()));
+        const int hue = m_pet->colorHue();
+        m_hueValue->setText(QString("%1%2").arg(hue > 0 ? "+" : "").arg(hue) + QString::fromUtf8("\u00B0"));
+        m_saturationValue->setText(QString("%1%").arg(m_pet->colorSaturation()));
+        m_brightnessValue->setText(QString("%1%").arg(m_pet->colorBrightness()));
+    }
+
+    void closeAppearanceWindow()
+    {
+        m_pet->m_appearanceWindow = nullptr;
+        close();
+    }
+
+    void closeEvent(QCloseEvent *event) override
+    {
+        if (m_saveTimer)
+            m_saveTimer->stop();
+        m_pet->saveSettings();
+        QWidget::closeEvent(event);
+    }
+
+    void positionNearPet()
+    {
+        if (!m_pet)
+            return;
+        const QRect pr = m_pet->geometry();
+        int px = pr.x() + pr.width() + 10;
+        int py = pr.y() + (pr.height() - height()) / 2;
+        if (QScreen *sc = m_pet->screen())
+        {
+            const QRect avail = sc->availableGeometry();
+            if (px + width() > avail.right())
+                px = pr.x() - width() - 10;
+            px = qBound(avail.left(), px, qMax(avail.left(), avail.right() - width()));
+            py = qBound(avail.top(), py, qMax(avail.top(), avail.bottom() - height()));
+        }
+        move(px, py);
+    }
+
+    void paintEvent(QPaintEvent *) override
+    {
+        QPainter p(this);
+        p.setRenderHint(QPainter::Antialiasing);
+        QRectF r(2.0, 2.0, width() - 4.0, height() - 4.0);
+        p.setBrush(QBrush(QColor(0, 0, 0, 255)));
+        p.setPen(QPen(PINK, 4));
+        p.drawRoundedRect(r, 10, 10);
+    }
+
+    DesktopPet *m_pet;
+    float m_scale;
+    QVBoxLayout *m_mainLayout = nullptr;
+    QList<QHBoxLayout *> m_sliderRows;
+    QList<QLabel *> m_rowLabels;
+    QLabel *m_titleLabel = nullptr;
+    QPushButton *m_closeBtn = nullptr;
+    QPushButton *m_resetBtn = nullptr;
+    QLabel *m_opacityLabel = nullptr;
+    QLabel *m_globalColorLabel = nullptr;
+    QLabel *m_hueLabel = nullptr;
+    QLabel *m_saturationLabel = nullptr;
+    QLabel *m_brightnessLabel = nullptr;
+    QLabel *m_opacityValue = nullptr;
+    QLabel *m_hueValue = nullptr;
+    QLabel *m_saturationValue = nullptr;
+    QLabel *m_brightnessValue = nullptr;
+    QSlider *m_opacitySlider = nullptr;
+    QSlider *m_hueSlider = nullptr;
+    QSlider *m_saturationSlider = nullptr;
+    QSlider *m_brightnessSlider = nullptr;
+    QTimer *m_saveTimer = nullptr;
+};
+
 // ========== AuthorWindow ==========
 class AuthorWindow : public QWidget
 {
@@ -938,6 +1216,10 @@ DesktopPet::DesktopPet(QWidget *parent) : QLabel(parent)
     m_fontFamily = QSettings().value("fontFamily").toString();
     m_fontSize = QSettings().value("fontSize", -1).toInt();
     m_fontBold = QSettings().value("fontBold", true).toBool();
+    m_petOpacity = qBound(20, QSettings().value("appearance/opacity", 100).toInt(), 100);
+    m_colorHue = qBound(-180, QSettings().value("appearance/hue", 0).toInt(), 180);
+    m_colorSaturation = qBound(0, QSettings().value("appearance/saturation", 100).toInt(), 200);
+    m_colorBrightness = qBound(50, QSettings().value("appearance/brightness", 100).toInt(), 150);
     m_systemDefaultFont = QApplication::font();
     applyFontPreference();
 
@@ -1091,9 +1373,40 @@ void DesktopPet::manualPaintFrame(int)
     canvas.fill(Qt::transparent);
     QPainter p(&canvas);
     p.setRenderHint(QPainter::Antialiasing);
-    p.drawPixmap(cw - scaled.width(), ch - scaled.height(), scaled);
+    const bool adjustColor = (m_colorHue != 0 || m_colorSaturation != 100 || m_colorBrightness != 100);
+    if (adjustColor)
+    {
+        QImage img = scaled.toImage().convertToFormat(QImage::Format_ARGB32);
+        applyColorAdjustment(img, m_colorHue, m_colorSaturation, m_colorBrightness);
+        p.setOpacity(m_petOpacity / 100.0);
+        p.drawImage(cw - scaled.width(), ch - scaled.height(), img);
+    }
+    else
+    {
+        p.setOpacity(m_petOpacity / 100.0);
+        p.drawPixmap(cw - scaled.width(), ch - scaled.height(), scaled);
+    }
     p.end();
     setPixmap(canvas);
+}
+
+void DesktopPet::setPetOpacity(int percent)
+{
+    const int value = qBound(20, percent, 100);
+    if (m_petOpacity == value)
+        return;
+    m_petOpacity = value;
+    if (m_movie)
+        manualPaintFrame(m_movie->currentFrameNumber());
+}
+
+void DesktopPet::setGlobalColor(int hue, int saturation, int brightness)
+{
+    m_colorHue = qBound(-180, hue, 180);
+    m_colorSaturation = qBound(0, saturation, 200);
+    m_colorBrightness = qBound(50, brightness, 150);
+    if (m_movie)
+        manualPaintFrame(m_movie->currentFrameNumber());
 }
 
 void DesktopPet::applyScale()
@@ -1163,6 +1476,9 @@ void DesktopPet::updateSideWindowPositions()
     if (auto *w = dynamic_cast<VolumeSliderWindow *>(m_volumeWindow.data()))
         if (w->isVisible())
             w->updateScaleAndPosition(m_scale);
+    if (auto *w = dynamic_cast<AppearanceWindow *>(m_appearanceWindow.data()))
+        if (w->isVisible())
+            w->updateScaleAndPosition(m_scale);
     if (auto *w = dynamic_cast<AuthorWindow *>(m_authorWindow.data()))
         if (w->isVisible())
             w->updateScaleAndPosition(m_scale);
@@ -1204,7 +1520,7 @@ void DesktopPet::applyResourceChanges()
 
 void DesktopPet::checkIdle()
 {
-    bool anyWindowOpen = m_isDrawingCard || (m_timerWindow && m_timerWindow->isVisible()) || (m_volumeWindow && m_volumeWindow->isVisible()) || (m_authorWindow && m_authorWindow->isVisible()) || (m_resourceWindow && m_resourceWindow->isVisible()) || (m_effectWindow && m_effectWindow->isVisible()) || (m_drawingWindow && m_drawingWindow->isVisible());
+    bool anyWindowOpen = m_isDrawingCard || (m_timerWindow && m_timerWindow->isVisible()) || (m_volumeWindow && m_volumeWindow->isVisible()) || (m_appearanceWindow && m_appearanceWindow->isVisible()) || (m_authorWindow && m_authorWindow->isVisible()) || (m_resourceWindow && m_resourceWindow->isVisible()) || (m_effectWindow && m_effectWindow->isVisible()) || (m_drawingWindow && m_drawingWindow->isVisible());
     if (!m_dragging && !anyWindowOpen)
     {
         m_idleCounter++;
@@ -1248,6 +1564,12 @@ void DesktopPet::mouseReleaseEvent(QMouseEvent *event)
     {
         m_dragging = false;
         m_idleCounter = 0;
+        if (!m_pinnedScreen.isEmpty())
+        {
+            QScreen *pinned = pinnedScreenOrNull();
+            if (pinned && QGuiApplication::screenAt(geometry().center()) != pinned)
+                applyRelativePosition();
+        }
         saveSettings();
         if (!m_isDrawingCard)
         {
@@ -1317,6 +1639,9 @@ void DesktopPet::contextMenuEvent(QContextMenuEvent *)
     QAction *volumeAction = menu.addAction(QString::fromUtf8("\U0001F50A \u97F3\u91CF\u8C03\u8282"));
     QAction *authorAction = menu.addAction(QString::fromUtf8("\u2117 \u5236\u4F5C\u58F0\u660E"));
     QAction *resourceAction = menu.addAction(QString::fromUtf8("\U0001F4C1 \u8D44\u6E90\u66FF\u6362"));
+    QAction *appearanceAction = menu.addAction(QString::fromUtf8("\U0001F3A8 \u5916\u89C2\u8C03\u8282"));
+    QMenu *screenMenu = menu.addMenu(QString::fromUtf8("\U0001F5A5 \u9009\u62E9\u663E\u793A\u5668\u5E38\u9A7B"));
+    populateScreenMenu(screenMenu);
 
     if (m_isDrawingCard)
     {
@@ -1498,6 +1823,8 @@ void DesktopPet::contextMenuEvent(QContextMenuEvent *)
         startAuthorFeature();
     else if (chosen == resourceAction)
         startResourceFeature();
+    else if (chosen == appearanceAction)
+        startAppearanceFeature();
     else if (chosen == topAction)
         toggleStayOnTop();
     else if (chosen == mouseAction)
@@ -1709,6 +2036,16 @@ void DesktopPet::startVolumeFeature()
     m_volumeWindow->show();
 }
 
+void DesktopPet::startAppearanceFeature()
+{
+    if (m_isDrawingCard)
+        return;
+    closeOtherSideWindows();
+    m_idleCounter = 0;
+    m_appearanceWindow = new AppearanceWindow(this, m_scale);
+    m_appearanceWindow->show();
+}
+
 void DesktopPet::startAuthorFeature()
 {
     if (m_isDrawingCard)
@@ -1766,6 +2103,11 @@ void DesktopPet::closeOtherSideWindows()
         m_volumeWindow->close();
         m_volumeWindow = nullptr;
     }
+    if (m_appearanceWindow && m_appearanceWindow->isVisible())
+    {
+        m_appearanceWindow->close();
+        m_appearanceWindow = nullptr;
+    }
     if (m_authorWindow && m_authorWindow->isVisible())
     {
         m_authorWindow->close();
@@ -1790,7 +2132,9 @@ void DesktopPet::saveSettings()
     QSettings s;
     // 位置按屏幕可用区域比例保存（右边缘比例 + 顶部比例 + 屏幕名），
     // 分辨率/屏幕大小变化后按比例重算，相对位置保持不变。
-    QScreen *sc = screen();
+    QScreen *sc = pinnedScreenOrNull();
+    if (!sc)
+        sc = screen();
     if (!sc)
         sc = QApplication::primaryScreen();
     if (sc)
@@ -1807,7 +2151,12 @@ void DesktopPet::saveSettings()
         }
     }
     s.setValue("window/scale", m_scale);
+    s.setValue("window/pinnedScreen", m_pinnedScreen);
     s.setValue("globalVolume", m_volume);
+    s.setValue("appearance/opacity", m_petOpacity);
+    s.setValue("appearance/hue", m_colorHue);
+    s.setValue("appearance/saturation", m_colorSaturation);
+    s.setValue("appearance/brightness", m_colorBrightness);
     s.setValue("stayOnTop", m_stayOnTop);
     s.setValue("mouseTransparent", m_mouseTransparent);
     s.setValue("keyDisplay", m_keyDisplayEnabled);
@@ -1825,6 +2174,7 @@ void DesktopPet::loadSettings()
         m_scale = qBound(m_minScale, savedScale, m_maxScale);
         applyScale();
     }
+    m_pinnedScreen = s.value("window/pinnedScreen", QString()).toString();
     // 2. Position after scale (avoids applyScale overwriting saved position).
     // Screen-relative: ratios against the screen's available area, so changing
     // resolution/screen size keeps the pet at the same relative spot.
@@ -1892,8 +2242,8 @@ void DesktopPet::applyRelativePosition()
 {
     if (m_rightRatio < 0.0 && m_yRatio < 0.0)
         return;
-    QScreen *sc = nullptr;
-    if (!m_screenName.isEmpty())
+    QScreen *sc = pinnedScreenOrNull();
+    if (!sc && !m_screenName.isEmpty())
     {
         for (QScreen *s : QGuiApplication::screens())
         {
@@ -1921,6 +2271,71 @@ void DesktopPet::applyRelativePosition()
     move(avail.left() + (int)(rr * avail.width()) - width(),
          avail.top() + (int)(yr * avail.height()));
     updateSideWindowPositions();
+}
+
+QScreen *DesktopPet::pinnedScreenOrNull() const
+{
+    if (m_pinnedScreen.isEmpty())
+        return nullptr;
+    for (QScreen *screen : QGuiApplication::screens())
+    {
+        if (screen && screenKey(screen) == m_pinnedScreen)
+            return screen;
+    }
+    return nullptr;
+}
+
+void DesktopPet::populateScreenMenu(QMenu *menu)
+{
+    if (!menu)
+        return;
+    menu->clear();
+    QActionGroup *group = new QActionGroup(menu);
+    group->setExclusive(true);
+    QAction *autoAction = menu->addAction(QString::fromUtf8("\u81EA\u52A8\uFF08\u8DDF\u968F\u5F53\u524D\u5C4F\u5E55\uFF09"));
+    autoAction->setCheckable(true);
+    autoAction->setChecked(m_pinnedScreen.isEmpty() || !pinnedScreenOrNull());
+    group->addAction(autoAction);
+    connect(autoAction, &QAction::triggered, this, [this]()
+            { setPinnedScreen(QString()); });
+
+    const QList<QScreen *> screens = QGuiApplication::screens();
+    for (int i = 0; i < screens.size(); i++)
+    {
+        QScreen *screen = screens[i];
+        if (!screen)
+            continue;
+        const QRect geo = screen->geometry();
+        QString label = QString::fromUtf8("\u663E\u793A\u5668 %1\uFF1A%2\u00D7%3").arg(i + 1).arg(geo.width()).arg(geo.height());
+        if (screen == QGuiApplication::primaryScreen())
+            label += QString::fromUtf8("\uFF08\u4E3B\u5C4F\uFF09");
+        QAction *action = menu->addAction(label);
+        action->setCheckable(true);
+        const QString key = screenKey(screen);
+        action->setChecked(!m_pinnedScreen.isEmpty() && m_pinnedScreen == key);
+        group->addAction(action);
+        connect(action, &QAction::triggered, this, [this, key]()
+                { setPinnedScreen(key); });
+    }
+}
+
+void DesktopPet::setPinnedScreen(const QString &key)
+{
+    m_pinnedScreen = key;
+    QScreen *target = pinnedScreenOrNull();
+    if (target)
+    {
+        m_screenName = target->name();
+        if (m_rightRatio >= 0.0 && m_yRatio >= 0.0)
+            applyRelativePosition();
+        else
+        {
+            const QRect avail = target->availableGeometry();
+            move(qMax(avail.left(), avail.right() - width() - 30), qMax(avail.top(), avail.bottom() - height() - 30));
+            updateSideWindowPositions();
+        }
+    }
+    saveSettings();
 }
 
 // ========== 键位显示 ==========
@@ -2054,13 +2469,22 @@ void DesktopPet::setupTrayIcon()
     m_trayKeyTopAction->setEnabled(m_keyDisplayEnabled);
     connect(m_trayKeyTopAction, &QAction::triggered, this, &DesktopPet::toggleKeyDisplayOnTop);
     m_trayMenu->addSeparator();
+    QAction *appearanceAction = m_trayMenu->addAction(QString::fromUtf8("\U0001F3A8 \u5916\u89C2\u8C03\u8282"));
+    connect(appearanceAction, &QAction::triggered, this, &DesktopPet::startAppearanceFeature);
+    m_trayScreenMenu = m_trayMenu->addMenu(QString::fromUtf8("\U0001F5A5 \u9009\u62E9\u663E\u793A\u5668\u5E38\u9A7B"));
+    populateScreenMenu(m_trayScreenMenu);
+    connect(m_trayScreenMenu, &QMenu::aboutToShow, this, [this]()
+            { populateScreenMenu(m_trayScreenMenu); });
+    m_trayMenu->addSeparator();
     QAction *resetPosAction = m_trayMenu->addAction(QString::fromUtf8("重置位置"));
     connect(resetPosAction, &QAction::triggered, this, [this]()
             {
-        QScreen *sc = QApplication::primaryScreen();
+        QScreen *sc = pinnedScreenOrNull();
+        if (!sc) sc = QApplication::primaryScreen();
         if (!sc) return;
         QRect avail = sc->availableGeometry();
-        move(qMax(0, avail.right() - width() - 30), qMax(0, avail.bottom() - height() - 30));
+        m_screenName = sc->name();
+        move(qMax(avail.left(), avail.right() - width() - 30), qMax(avail.top(), avail.bottom() - height() - 30));
         updateSideWindowPositions();
         saveSettings(); });
     m_trayMenu->addSeparator();
