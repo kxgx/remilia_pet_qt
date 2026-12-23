@@ -60,9 +60,29 @@ static QString screenKey(QScreen *screen)
 {
     if (!screen)
         return QString();
-    if (!screen->name().isEmpty())
-        return screen->name();
-    return QString("#%1").arg(QGuiApplication::screens().indexOf(screen));
+    const QList<QScreen *> screens = QGuiApplication::screens();
+    const QString name = screen->name();
+    if (!name.isEmpty())
+    {
+        const QString serial = screen->serialNumber();
+        if (!serial.isEmpty())
+            return name + QStringLiteral("|") + serial;
+        int duplicateCount = 0, occurrence = 0;
+        for (QScreen *s : screens)
+        {
+            if (s && s->name() == name)
+            {
+                duplicateCount++;
+                if (s == screen)
+                    occurrence = duplicateCount;
+            }
+        }
+        if (duplicateCount > 1)
+            return QString("%1#%2").arg(name).arg(occurrence);
+        return name;
+    }
+    const QRect geo = screen->geometry();
+    return QString("#%1:%2,%3").arg(screens.indexOf(screen)).arg(geo.x()).arg(geo.y());
 }
 
 // 全局颜色：色相旋转 + 饱和度 + 亮度，3×3 RGB 矩阵（W3C filter 同款系数），保留 alpha。
@@ -886,8 +906,17 @@ class AppearanceWindow : public QWidget
     void updateScaleAndPosition(float scale)
     {
         m_scale = scale;
-        const int sw = qMax(260, (int)(340 * scale));
-        const int sh = qMax(210, (int)(260 * scale));
+        int sw = qMax(260, (int)(340 * scale));
+        int sh = qMax(210, (int)(260 * scale));
+        QScreen *screen = QGuiApplication::screenAt(m_pet->geometry().center());
+        if (!screen)
+            screen = m_pet->screen();
+        if (screen)
+        {
+            const QRect avail = screen->availableGeometry();
+            sw = qMin(sw, qMax(260, avail.width() - 20));
+            sh = qMin(sh, qMax(210, avail.height() - 20));
+        }
         setFixedSize(sw, sh);
         const int pad = 6;
         const int mlr = qMax(6, (int)(12 * scale)), mtb = qMax(5, (int)(8 * scale));
@@ -1040,7 +1069,8 @@ class AppearanceWindow : public QWidget
     {
         if (m_saveTimer)
             m_saveTimer->stop();
-        m_pet->saveSettings();
+        if (!m_pet->m_closing)
+            m_pet->saveSettings();
         QWidget::closeEvent(event);
     }
 
@@ -1051,13 +1081,18 @@ class AppearanceWindow : public QWidget
         const QRect pr = m_pet->geometry();
         int px = pr.x() + pr.width() + 10;
         int py = pr.y() + (pr.height() - height()) / 2;
-        if (QScreen *sc = m_pet->screen())
+        QScreen *sc = QGuiApplication::screenAt(pr.center());
+        if (!sc)
+            sc = m_pet->screen();
+        if (sc)
         {
             const QRect avail = sc->availableGeometry();
-            if (px + width() > avail.right())
+            const int rightEdge = avail.x() + avail.width();
+            const int bottomEdge = avail.y() + avail.height();
+            if (px + width() > rightEdge)
                 px = pr.x() - width() - 10;
-            px = qBound(avail.left(), px, qMax(avail.left(), avail.right() - width()));
-            py = qBound(avail.top(), py, qMax(avail.top(), avail.bottom() - height()));
+            px = qBound(avail.x(), px, qMax(avail.x(), rightEdge - width()));
+            py = qBound(avail.y(), py, qMax(avail.y(), bottomEdge - height()));
         }
         move(px, py);
     }
@@ -1219,10 +1254,16 @@ DesktopPet::DesktopPet(QWidget *parent) : QLabel(parent)
     m_fontFamily = QSettings().value("fontFamily").toString();
     m_fontSize = QSettings().value("fontSize", -1).toInt();
     m_fontBold = QSettings().value("fontBold", true).toBool();
-    m_petOpacity = qBound(20, QSettings().value("appearance/opacity", 100).toInt(), 100);
-    m_colorHue = qBound(-180, QSettings().value("appearance/hue", 0).toInt(), 180);
-    m_colorSaturation = qBound(0, QSettings().value("appearance/saturation", 100).toInt(), 200);
-    m_colorBrightness = qBound(50, QSettings().value("appearance/brightness", 100).toInt(), 150);
+    auto readAppearanceInt = [](const char *key, int fallback)
+    {
+        bool ok = false;
+        const int value = QSettings().value(QString::fromLatin1(key), fallback).toInt(&ok);
+        return ok ? value : fallback;
+    };
+    m_petOpacity = qBound(20, readAppearanceInt("appearance/opacity", 100), 100);
+    m_colorHue = qBound(-180, readAppearanceInt("appearance/hue", 0), 180);
+    m_colorSaturation = qBound(0, readAppearanceInt("appearance/saturation", 100), 200);
+    m_colorBrightness = qBound(50, readAppearanceInt("appearance/brightness", 100), 150);
     m_systemDefaultFont = QApplication::font();
     applyFontPreference();
 
@@ -1266,6 +1307,12 @@ DesktopPet::DesktopPet(QWidget *parent) : QLabel(parent)
 
 DesktopPet::~DesktopPet()
 {
+    m_closing = true;
+    if (m_appearanceWindow)
+    {
+        m_appearanceWindow->close();
+        m_appearanceWindow = nullptr;
+    }
     if (m_movie)
     {
         disconnect(m_movie, &QMovie::frameChanged, this, &DesktopPet::manualPaintFrame);
@@ -2149,19 +2196,25 @@ void DesktopPet::saveSettings()
     QSettings s;
     // 位置按屏幕可用区域比例保存（右边缘比例 + 顶部比例 + 屏幕名），
     // 分辨率/屏幕大小变化后按比例重算，相对位置保持不变。
+    const bool pinnedMissing = !m_pinnedScreen.isEmpty() && !pinnedScreenOrNull();
     QScreen *sc = pinnedScreenOrNull();
-    if (!sc)
-        sc = screen();
-    if (!sc)
-        sc = QApplication::primaryScreen();
-    if (sc)
+    if (!sc && !pinnedMissing)
+    {
+        // 自动模式：跨屏移动后 QWidget::screen() 可能尚未刷新，以宠物中心所在屏为准
+        sc = QGuiApplication::screenAt(geometry().center());
+        if (!sc)
+            sc = screen();
+        if (!sc)
+            sc = QApplication::primaryScreen();
+    }
+    if (sc && !pinnedMissing)
     {
         QRect avail = sc->availableGeometry();
         if (avail.width() > 0 && avail.height() > 0)
         {
-            m_rightRatio = (double)(x() + width() - avail.left()) / avail.width();
-            m_yRatio = (double)(y() - avail.top()) / avail.height();
-            m_screenName = sc->name();
+            m_rightRatio = qBound(0.0, (double)(x() + width() - avail.left()) / avail.width(), 1.0);
+            m_yRatio = qBound(0.0, (double)(y() - avail.top()) / avail.height(), 1.0);
+            m_screenName = screenKey(sc);
             s.setValue("window/rightRatio", m_rightRatio);
             s.setValue("window/yRatio", m_yRatio);
             s.setValue("window/screenName", m_screenName);
@@ -2213,7 +2266,7 @@ void DesktopPet::loadSettings()
                 m_yRatio = (double)(sy - a0.top()) / a0.height();
         }
     }
-    if (m_rightRatio >= 0.0 || m_yRatio >= 0.0)
+    if (m_rightRatio >= 0.0 || m_yRatio >= 0.0 || !m_pinnedScreen.isEmpty())
         applyRelativePosition();
     // 3. Volume
     m_volume = s.value("globalVolume", 80).toInt();
@@ -2241,6 +2294,7 @@ void DesktopPet::startScreenTracking()
         onScreenGeometryChanged(); });
     // 显示器拔出：防抖后 applyRelativePosition() 会回退到现有同名屏或主屏。
     connect(qApp, &QGuiApplication::screenRemoved, this, &DesktopPet::onScreenGeometryChanged);
+    connect(qApp, &QGuiApplication::primaryScreenChanged, this, &DesktopPet::onScreenGeometryChanged);
     for (QScreen *sc : QGuiApplication::screens())
         connect(sc, &QScreen::availableGeometryChanged, this, &DesktopPet::onScreenGeometryChanged);
     m_screenMoveTimer = new QTimer(this);
@@ -2257,14 +2311,24 @@ void DesktopPet::onScreenGeometryChanged()
 // 按保存的比例与目标屏幕（优先保存的屏幕名，缺失回退主屏）重算绝对位置。
 void DesktopPet::applyRelativePosition()
 {
+    QScreen *pinned = pinnedScreenOrNull();
     if (m_rightRatio < 0.0 && m_yRatio < 0.0)
+    {
+        if (pinned)
+        {
+            const QRect avail = pinned->availableGeometry();
+            m_screenName = screenKey(pinned);
+            move(qMax(avail.left(), avail.right() - width() - 30), qMax(avail.top(), avail.bottom() - height() - 30));
+            updateSideWindowPositions();
+        }
         return;
-    QScreen *sc = pinnedScreenOrNull();
+    }
+    QScreen *sc = pinned;
     if (!sc && !m_screenName.isEmpty())
     {
         for (QScreen *s : QGuiApplication::screens())
         {
-            if (s->name() == m_screenName)
+            if (s && screenKey(s) == m_screenName)
             {
                 sc = s;
                 break;
@@ -2306,12 +2370,14 @@ void DesktopPet::populateScreenMenu(QMenu *menu)
 {
     if (!menu)
         return;
+    for (QActionGroup *oldGroup : menu->findChildren<QActionGroup *>(QString(), Qt::FindDirectChildrenOnly))
+        delete oldGroup;
     menu->clear();
     QActionGroup *group = new QActionGroup(menu);
     group->setExclusive(true);
     QAction *autoAction = menu->addAction(QString::fromUtf8("\u81EA\u52A8\uFF08\u8DDF\u968F\u5F53\u524D\u5C4F\u5E55\uFF09"));
     autoAction->setCheckable(true);
-    autoAction->setChecked(m_pinnedScreen.isEmpty() || !pinnedScreenOrNull());
+    autoAction->setChecked(m_pinnedScreen.isEmpty());
     group->addAction(autoAction);
     connect(autoAction, &QAction::triggered, this, [this]()
             { setPinnedScreen(QString()); });
@@ -2342,7 +2408,7 @@ void DesktopPet::setPinnedScreen(const QString &key)
     QScreen *target = pinnedScreenOrNull();
     if (target)
     {
-        m_screenName = target->name();
+        m_screenName = screenKey(target);
         if (m_rightRatio >= 0.0 && m_yRatio >= 0.0)
             applyRelativePosition();
         else
@@ -2603,7 +2669,7 @@ void DesktopPet::setupTrayIcon()
         if (!sc) sc = QApplication::primaryScreen();
         if (!sc) return;
         QRect avail = sc->availableGeometry();
-        m_screenName = sc->name();
+        m_screenName = screenKey(sc);
         move(qMax(avail.left(), avail.right() - width() - 30), qMax(avail.top(), avail.bottom() - height() - 30));
         updateSideWindowPositions();
         saveSettings(); });
@@ -2724,6 +2790,7 @@ void DesktopPet::applyStayOnTop()
     updateWindowFlag(m_timerWindow);
     updateWindowFlag(m_drawingWindow);
     updateWindowFlag(m_volumeWindow);
+    updateWindowFlag(m_appearanceWindow);
     updateWindowFlag(m_authorWindow);
     updateWindowFlag(m_resourceWindow);
     applyKeyWindowTop(); // 键位窗口按「置顶模式」规则跟随

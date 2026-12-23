@@ -276,6 +276,13 @@ jobs:
           if [ -n "$TAG_VER" ] && [ "$TAG_VER" != "$CMAKE_VER" ]; then
             echo "FAIL: tag v$TAG_VER but project version is $CMAKE_VER"; FAIL=1
           fi
+          if [[ "$GITHUB_REF" == refs/tags/* ]]; then
+            if [[ "$GITHUB_REF" =~ ^refs/tags/v[0-9]+\.[0-9]+\.[0-9]+$ ]] || [[ "$GITHUB_REF" =~ ^refs/tags/[0-9]+\.[0-9]+\.[0-9]+-dev$ ]]; then
+              :
+            else
+              echo "FAIL: invalid tag name $GITHUB_REF (expected vX.Y.Z or X.Y.Z-dev)"; FAIL=1
+            fi
+          fi
           if [ "$FAIL" = "1" ]; then exit 1; fi
           echo "OK: all versions match $CMAKE_VER [tag=$TAG_VER]"
 
@@ -899,7 +906,7 @@ jobs:
           SYSTEMD
           cat > $DEB/DEBIAN/control << 'CONTROL'
           Package: remilia-pet
-          Version: 1.1.1
+          Version: 1.1.2
           Section: utils
           Priority: optional
           Architecture: amd64
@@ -1087,7 +1094,7 @@ jobs:
           SYSTEMD
           cat > $DEB/DEBIAN/control << 'CONTROL'
           Package: remilia-pet
-          Version: 1.1.1
+          Version: 1.1.2
           Section: utils
           Priority: optional
           Architecture: arm64
@@ -1260,7 +1267,7 @@ jobs:
     name: 发布动态版
     needs: [win-x64, windows-arm64, mac-x64, mac-arm64, linux-x64, linux-arm64]
     # 发布门禁：仅官方仓库的 tag 触发，PR/master push 一律不发布（防误发布）
-    if: github.repository == 'kxgx/remilia_pet_qt' && startsWith(github.ref, 'refs/tags/')
+    if: github.repository == 'kxgx/remilia_pet_qt' && startsWith(github.ref, 'refs/tags/v') && !contains(github.ref_name, '-')
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -1288,6 +1295,7 @@ jobs:
             RemiliaPet_Qt6-*
             sums.txt
             changelog.txt
+          body_path: .github/release-notes/v1.0.11.md
           draft: false
           prerelease: false
           make_latest: true
@@ -1299,12 +1307,13 @@ jobs:
     name: 发布静态版
     needs: [static]
     # 发布门禁：仅官方仓库的 tag 触发（防误发布）
-    if: github.repository == 'kxgx/remilia_pet_qt' && startsWith(github.ref, 'refs/tags/')
+    if: github.repository == 'kxgx/remilia_pet_qt' && startsWith(github.ref, 'refs/tags/v') && !contains(github.ref_name, '-')
     runs-on: ubuntu-latest
     permissions:
       contents: write
       actions: read
     steps:
+      - uses: actions/checkout@v7
       - uses: actions/download-artifact@v8
         with:
           name: RemiliaPet_Qt6-win-x64-static
@@ -1324,6 +1333,7 @@ jobs:
             RemiliaPet_Qt6-win-x64-static.zip
             RemiliaPet_Qt6-windows-x64-static.exe
             RemiliaPet_Qt6-windows-x64-static-Setup.exe
+          body_path: .github/release-notes/v1.0.11.md
           draft: false
           prerelease: false
           make_latest: false
@@ -1334,7 +1344,7 @@ jobs:
   gitee:
     name: 发布到 Gitee
     needs: [win-x64, mac-x64, mac-arm64, linux-x64, linux-arm64, static]
-    if: always() && startsWith(github.ref, 'refs/tags/') && github.repository == 'kxgx/remilia_pet_qt'
+    if: always() && startsWith(github.ref, 'refs/tags/v') && !contains(github.ref_name, '-') && github.repository == 'kxgx/remilia_pet_qt'
     runs-on: windows-latest
     permissions:
       actions: read
@@ -1348,7 +1358,7 @@ jobs:
         run: |
           # NOTE: script content must stay ASCII — Windows PowerShell 5.1 reads .ps1 as ANSI
           if ("$env:GITHUB_EVENT_NAME" -eq 'pull_request') { throw "SECURITY: pull_request events are not allowed in the Gitee release job" }
-          if ("$env:GITHUB_REF" -notlike 'refs/tags/v*' -and "$env:GITHUB_EVENT_NAME" -ne 'workflow_dispatch') { throw "SECURITY: only tag pushes or manual dispatch are allowed in the Gitee release job" }
+          if ("$env:GITHUB_REF" -notlike 'refs/tags/v*' -or "$env:GITHUB_REF" -like '*-*') { throw "SECURITY: only vX.Y.Z tag pushes are allowed in the Gitee release job" }
       - uses: actions/download-artifact@v8
         with:
           pattern: RemiliaPet_Qt6-**
