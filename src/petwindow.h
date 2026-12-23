@@ -203,6 +203,7 @@ class DesktopPet : public QLabel
     QPointer<QWidget> m_drawingWindow;
     QPointer<QWidget> m_volumeWindow;
     QPointer<QWidget> m_appearanceWindow;
+    bool m_closing = false;
     QPointer<QWidget> m_authorWindow;
     QPointer<QWidget> m_resourceWindow;
 
