@@ -1,0 +1,151 @@
+name: Gitee Release 触发
+
+# 正式版 tag（vX.Y.Z）的 GitHub Release 发布完成后，自动触发 Gitee Go
+# （.workflow/gitee-release.yml）下载并发布 Gitee Release；也可手动输入 tag 补发。
+on:
+  workflow_run:
+    workflows: ["跨平台构建与发布"]
+    types: [completed]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'GitHub Release tag to publish on Gitee (e.g. v1.0.11)'
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  trigger:
+    name: 触发 Gitee Go 发布
+    if: |
+      github.repository == 'kxgx/remilia_pet_qt' && (
+        (github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push' && startsWith(github.event.workflow_run.head_branch, 'v')) ||
+        github.event_name == 'workflow_dispatch'
+      )
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.event.workflow_run.head_branch }}
+    steps:
+      - name: 校验正式版本 tag
+        id: check
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo "tag=${TAG}"
+          if [[ ! "${TAG}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::notice::跳过非正式版本 tag：${TAG}"
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          echo "skip=false" >> "$GITHUB_OUTPUT"
+
+      - name: 确认 GitHub Release 资产齐全
+        if: steps.check.outputs.skip == 'false'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          required=(
+            changelog.txt
+            sums.txt
+            RemiliaPet_Qt6-mac-arm64.dmg
+            RemiliaPet_Qt6-mac-x64.dmg
+            RemiliaPet_Qt6-win-arm64.zip
+            RemiliaPet_Qt6-win-x64-static.zip
+            RemiliaPet_Qt6-win-x64.zip
+            RemiliaPet_Qt6-windows-x64-static-Setup.exe
+            RemiliaPet_Qt6-windows-x64-static.exe
+          )
+          for attempt in $(seq 1 30); do
+            names="$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json isDraft,isPrerelease,assets --jq 'select(.isDraft == false and .isPrerelease == false) | .assets[].name' 2>/dev/null || true)"
+            missing=0
+            for f in "${required[@]}"; do
+              if ! grep -qxF "$f" <<< "$names"; then
+                missing=$((missing + 1))
+              fi
+            done
+            if [ "$missing" -eq 0 ]; then
+              echo "GitHub Release ${TAG} 已发布且 9 个资产齐全"
+              exit 0
+            fi
+            echo "[$attempt/30] 等待 GitHub Release ${TAG}（尚缺 ${missing} 个资产）"
+            sleep 10
+          done
+          echo "::error::GitHub Release ${TAG} 未发布或缺少必需资产"
+          exit 1
+
+      - name: 等待 Gitee 标签同步
+        if: steps.check.outputs.skip == 'false'
+        shell: bash
+        run: |
+          set -euo pipefail
+          for attempt in $(seq 1 60); do
+            if git ls-remote "https://gitee.com/xingguangk/remilia_pet_qt.git" "refs/tags/${TAG}" | grep -q .; then
+              echo "Gitee 已同步标签 ${TAG}"
+              exit 0
+            fi
+            echo "[$attempt/60] 等待标签 ${TAG} 同步到 Gitee"
+            sleep 10
+          done
+          echo "::error::Gitee 未同步标签 ${TAG}（检查 sync.yml 运行结果）"
+          exit 1
+
+      - name: 安装 gitee-cli
+        if: steps.check.outputs.skip == 'false'
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl -fsSL https://gitee.com/oschina/gitee-cli/raw/main/scripts/install.sh | sh
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
+      - name: 登录 Gitee 并触发 Gitee Go
+        id: run
+        if: steps.check.outputs.skip == 'false'
+        shell: bash
+        env:
+          GITEE_TOKEN: ${{ secrets.GITEE_TOKEN }}
+        run: |
+          set -euo pipefail
+          export PATH="$HOME/.local/bin:$PATH"
+          printf '%s' "$GITEE_TOKEN" | gitee auth login --with-token
+          gitee --version
+          gitee pipeline run -R xingguangk/remilia_pet_qt --ref master --file gitee-release.yml -p "RELEASE_TAG=${TAG}" --json --no-tui | tee gitee-run.json
+          build_id="$(jq -r '.id' gitee-run.json)"
+          test -n "$build_id" -a "$build_id" != "null"
+          echo "build_id=${build_id}" >> "$GITHUB_OUTPUT"
+
+      - name: 等待 Gitee Go 发布结果
+        if: steps.check.outputs.skip == 'false' && steps.run.outputs.build_id != ''
+        shell: bash
+        env:
+          GITEE_TOKEN: ${{ secrets.GITEE_TOKEN }}
+        run: |
+          set -euo pipefail
+          export PATH="$HOME/.local/bin:$PATH"
+          build_id="${{ steps.run.outputs.build_id }}"
+          for attempt in $(seq 1 90); do
+            view="$(gitee pipeline build view "$build_id" -R xingguangk/remilia_pet_qt --json --no-tui)"
+            status="$(jq -r '.status' <<< "$view")"
+            echo "[$attempt/90] Gitee Go build ${build_id}: ${status}"
+            case "$status" in
+              SUCCESS)
+                echo "### Gitee Release ${TAG} 已发布" >> "$GITHUB_STEP_SUMMARY"
+                echo "" >> "$GITHUB_STEP_SUMMARY"
+                echo "- Gitee Go 构建：\`${build_id}\` ✅ SUCCESS" >> "$GITHUB_STEP_SUMMARY"
+                echo "- 发布页：https://gitee.com/xingguangk/remilia_pet_qt/releases/tag/${TAG}" >> "$GITHUB_STEP_SUMMARY"
+                exit 0
+                ;;
+              FAILED|CANCELLED|TIMEOUT|SKIPPED)
+                echo "::error::Gitee Go build ${build_id} 结束状态：${status}"
+                echo "$view" | grep -oE 'https://go-api\.gitee\.com[^"]*log-server/v1/logs[^"]*' | sort -u | head -5 || true
+                exit 1
+                ;;
+            esac
+            sleep 20
+          done
+          echo "::error::等待 Gitee Go build ${build_id} 超时"
+          exit 1
