@@ -7,9 +7,11 @@ set -euo pipefail
 TAG="${1:-v1.0.11}"
 REPO="kxgx/remilia_pet_qt"
 
+# gh-proxy.org is the primary documented host (much faster than gh-proxy.com).
 PROXIES=(
-  "https://gh-proxy.com/https://github.com"
+  "https://gh-proxy.org/https://github.com"
   "https://github.com"
+  "https://gh-proxy.com/https://github.com"
   "https://ghproxy.net/https://github.com"
   "https://ghfast.top/https://github.com"
   "https://github.moeyy.xyz/https://github.com"
