@@ -9,7 +9,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: 'GitHub Release tag to publish on Gitee (e.g. v1.0.11)'
+        description: 'GitHub Release tag to publish on Gitee (e.g. v1.0.12)'
         required: true
         type: string
 
