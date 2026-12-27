@@ -25,7 +25,7 @@ jobs:
         github.event_name == 'workflow_dispatch'
       )
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 120
     env:
       TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.event.workflow_run.head_branch }}
     steps:
@@ -52,6 +52,12 @@ jobs:
           required=(
             changelog.txt
             sums.txt
+            RemiliaPet_Qt6-linux-arm64.deb
+            RemiliaPet_Qt6-linux-arm64.rpm
+            RemiliaPet_Qt6-linux-arm64.tar.gz
+            RemiliaPet_Qt6-linux-x64.deb
+            RemiliaPet_Qt6-linux-x64.rpm
+            RemiliaPet_Qt6-linux-x64.tar.gz
             RemiliaPet_Qt6-mac-arm64.dmg
             RemiliaPet_Qt6-mac-x64.dmg
             RemiliaPet_Qt6-win-arm64.zip
@@ -69,7 +75,7 @@ jobs:
               fi
             done
             if [ "$missing" -eq 0 ]; then
-              echo "GitHub Release ${TAG} 已发布且 9 个资产齐全"
+              echo "GitHub Release ${TAG} 已发布且 15 个资产齐全"
               exit 0
             fi
             echo "[$attempt/30] 等待 GitHub Release ${TAG}（尚缺 ${missing} 个资产）"
@@ -93,6 +99,39 @@ jobs:
           done
           echo "::error::Gitee 未同步标签 ${TAG}（检查 sync.yml 运行结果）"
           exit 1
+
+      - name: 清理旧 Gitee Release（释放 1GB 配额）
+        if: steps.check.outputs.skip == 'false'
+        shell: bash
+        env:
+          GITEE_TOKEN: ${{ secrets.GITEE_TOKEN }}
+        run: |
+          set -euo pipefail
+          api="https://gitee.com/api/v5/repos/xingguangk/remilia_pet_qt"
+          releases="$(curl -fsS --retry 3 --retry-delay 2 "${api}/releases?access_token=${GITEE_TOKEN}&page=1&per_page=100")"
+          if ! jq -e 'type == "array"' >/dev/null <<< "$releases"; then
+            echo "::error::Gitee releases API 返回异常"
+            echo "$releases" | jq '.' || echo "$releases"
+            exit 1
+          fi
+          echo "Gitee 现有 Release：$(echo "$releases" | jq -r '[.[] | "\(.tag_name)(id=\(.id))"] | join(", ")')"
+          while IFS=$'\t' read -r rel_id rel_tag; do
+            [ -z "$rel_id" ] && continue
+            if [ "$rel_tag" = "$TAG" ]; then
+              echo "保留当前 tag 的 Gitee Release：${rel_tag}（id=${rel_id}；由 release@gitee allowUpdate 更新）"
+              continue
+            fi
+            echo "删除旧 Gitee Release：${rel_tag}（id=${rel_id}）"
+            # 先删附件再删 Release，确保 1GB 配额真正释放
+            attachments="$(curl -fsS --retry 3 --retry-delay 2 "${api}/releases/${rel_id}/attach_files?access_token=${GITEE_TOKEN}&page=1&per_page=100")"
+            while IFS=$'\t' read -r aid; do
+              [ -z "$aid" ] && continue
+              curl -fsS -X DELETE "${api}/releases/${rel_id}/attach_files/${aid}?access_token=${GITEE_TOKEN}" >/dev/null
+            done < <(echo "$attachments" | jq -r '.[]?.id // empty')
+            curl -fsS -X DELETE "${api}/releases/${rel_id}?access_token=${GITEE_TOKEN}" >/dev/null
+          done < <(echo "$releases" | jq -r '.[] | "\(.id)\t\(.tag_name)"')
+          # 等待配额回收生效
+          sleep 3
 
       - name: 安装 gitee-cli
         if: steps.check.outputs.skip == 'false'
@@ -143,10 +182,10 @@ jobs:
           set -euo pipefail
           export PATH="$HOME/.local/bin:$PATH"
           build_id="${{ steps.run.outputs.build_id }}"
-          for attempt in $(seq 1 90); do
+          for attempt in $(seq 1 180); do
             view="$(gitee pipeline build view "$build_id" -R xingguangk/remilia_pet_qt --json --no-tui)"
             status="$(jq -r '.status' <<< "$view")"
-            echo "[$attempt/90] Gitee Go build ${build_id}: ${status}"
+            echo "[$attempt/180] Gitee Go build ${build_id}: ${status}"
             case "$status" in
               SUCCESS)
                 echo "### Gitee Release ${TAG} 已发布" >> "$GITHUB_STEP_SUMMARY"

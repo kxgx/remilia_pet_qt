@@ -1,11 +1,12 @@
 version: '1.0'
 name: gitee-release-sync
-displayName: Gitee Release 同步（Windows/macOS）
+displayName: Gitee Release 同步（全平台）
 
-# RELEASE_TAG is passed by .github/workflows/gitee-release-trigger.yml via
-# `gitee pipeline run -p RELEASE_TAG=<tag>` after the GitHub Release is published.
-# The default is intentionally not a valid tag: a manual Gitee Go run without
-# the parameter fails fast instead of republishing an old version.
+# RELEASE_TAG is passed by .github/workflows/gitee-release-trigger.yml via the
+# Gitee Go builds API (params: [{key: RELEASE_TAG, value: <tag>}]) after the
+# GitHub Release is published. The default is intentionally not a valid tag:
+# a manual Gitee Go run without the parameter fails fast instead of republishing
+# an old version.
 variables:
   RELEASE_TAG:
     type: TEXT
@@ -33,6 +34,12 @@ stages:
             path:
               - ./RemiliaPet_Qt6-mac-arm64.dmg
               - ./RemiliaPet_Qt6-mac-x64.dmg
+              - ./RemiliaPet_Qt6-linux-arm64.deb
+              - ./RemiliaPet_Qt6-linux-arm64.rpm
+              - ./RemiliaPet_Qt6-linux-arm64.tar.gz
+              - ./RemiliaPet_Qt6-linux-x64.deb
+              - ./RemiliaPet_Qt6-linux-x64.rpm
+              - ./RemiliaPet_Qt6-linux-x64.tar.gz
               - ./RemiliaPet_Qt6-win-arm64.zip
               - ./RemiliaPet_Qt6-win-x64-static.zip
               - ./RemiliaPet_Qt6-win-x64.zip
@@ -51,7 +58,7 @@ stages:
     steps:
       - step: release@gitee
         name: publish_release
-        displayName: Gitee Release（Windows/macOS）
+        displayName: Gitee Release（全平台）
         releaseName: ${RELEASE_TAG}
         description: .github/release-notes/${RELEASE_TAG}.md
         tagName: ${RELEASE_TAG}
@@ -60,6 +67,12 @@ stages:
         assertFiles:
           - ./RemiliaPet_Qt6-mac-arm64.dmg
           - ./RemiliaPet_Qt6-mac-x64.dmg
+          - ./RemiliaPet_Qt6-linux-arm64.deb
+          - ./RemiliaPet_Qt6-linux-arm64.rpm
+          - ./RemiliaPet_Qt6-linux-arm64.tar.gz
+          - ./RemiliaPet_Qt6-linux-x64.deb
+          - ./RemiliaPet_Qt6-linux-x64.rpm
+          - ./RemiliaPet_Qt6-linux-x64.tar.gz
           - ./RemiliaPet_Qt6-win-arm64.zip
           - ./RemiliaPet_Qt6-win-x64-static.zip
           - ./RemiliaPet_Qt6-win-x64.zip

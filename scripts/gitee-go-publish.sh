@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Gitee Go (build@gcc, Ubuntu 24.04 plugin image) downloads non-Linux GitHub
+# Gitee Go (build@gcc, Ubuntu 24.04 plugin image) downloads all GitHub
 # Release assets through multi-level domestic proxies with speed/time limits,
 # verifies SHA256 from sums.txt, then release@gitee attaches them.
 TAG="${1:-}"
@@ -32,6 +32,12 @@ ASSETS=(
   "changelog.txt"
   "RemiliaPet_Qt6-mac-arm64.dmg"
   "RemiliaPet_Qt6-mac-x64.dmg"
+  "RemiliaPet_Qt6-linux-arm64.deb"
+  "RemiliaPet_Qt6-linux-arm64.rpm"
+  "RemiliaPet_Qt6-linux-arm64.tar.gz"
+  "RemiliaPet_Qt6-linux-x64.deb"
+  "RemiliaPet_Qt6-linux-x64.rpm"
+  "RemiliaPet_Qt6-linux-x64.tar.gz"
   "RemiliaPet_Qt6-win-arm64.zip"
   "RemiliaPet_Qt6-win-x64-static.zip"
   "RemiliaPet_Qt6-win-x64.zip"
