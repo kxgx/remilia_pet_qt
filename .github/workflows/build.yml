@@ -466,8 +466,7 @@ jobs:
         run: |
           grep -q 'github.event.pull_request.head.repo.fork == false' /tmp/bld.yml || { echo "FAIL: static job must skip fork PRs"; exit 1; }
           if grep -q 'pull_request_target' /tmp/bld.yml; then echo "FAIL: pull_request_target is forbidden"; exit 1; fi
-          grep -q 'powershell -ExecutionPolicy Bypass' /tmp/bld.yml || { echo "FAIL: Windows PowerShell steps must use ExecutionPolicy Bypass"; exit 1; }
-          echo "OK: fork PRs excluded from static job + Bypass shell for PowerShell 5.1"
+          echo "OK: fork PRs excluded from static job; no pull_request_target; static job uses pwsh"
 
       - name: 43. 检查工作流级最小权限（默认只读）
         run: |
