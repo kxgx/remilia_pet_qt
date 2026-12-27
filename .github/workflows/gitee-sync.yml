@@ -15,7 +15,7 @@ jobs:
   sync:
     name: 同步 GitHub Release 到 Gitee
     runs-on: windows-latest
-    timeout-minutes: 30
+    timeout-minutes: 360
     steps:
       - uses: actions/checkout@v7
       - name: 下载 GitHub Release 资产
