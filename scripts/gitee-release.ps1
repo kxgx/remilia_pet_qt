@@ -36,27 +36,30 @@ try {
     throw "Failed to read GitHub release $Tag : $($_.Exception.Message)"
 }
 
-# Gitee quota is shared by ALL releases in the repository. Old releases keep
-# their attachments, so pruning them is required before uploading a new set.
-try {
+# Gitee quota is shared by ALL releases in the repository. Deleting a release
+# alone does NOT reliably reclaim its attachments, so delete every attachment
+# explicitly, then delete the release, then verify no old releases remain.
+for ($pass = 0; $pass -lt 3; $pass++) {
     $oldReleases = @(Invoke-RestMethod -Uri "$repo/releases?page=1&per_page=100" -Headers $giteeHeaders)
+    if ($oldReleases.Count -eq 0) { break }
     foreach ($rel in $oldReleases) {
-        if ($rel.tag_name -ne $Tag) {
-            Write-Host "Pruning old Gitee release $($rel.tag_name) (id=$($rel.id)) to free attachment quota..."
-            Invoke-RestMethod -Uri "$repo/releases/$($rel.id)" -Method Delete -Headers $giteeHeaders
+        Write-Host "Pruning Gitee release $($rel.tag_name) (id=$($rel.id)) to free attachment quota..."
+        $oldAttachments = @()
+        try { $oldAttachments = @(Invoke-RestMethod -Uri "$repo/releases/$($rel.id)/attach_files?page=1&per_page=100" -Headers $giteeHeaders) } catch { Write-Host "  (no attachment list: $($_.Exception.Message))" }
+        foreach ($att in $oldAttachments) {
+            Write-Host "  Deleting attachment $($att.name) (id=$($att.id))..."
+            Invoke-RestMethod -Uri "$repo/releases/$($rel.id)/attach_files/$($att.id)" -Method Delete -Headers $giteeHeaders
         }
+        Invoke-RestMethod -Uri "$repo/releases/$($rel.id)" -Method Delete -Headers $giteeHeaders
     }
-} catch {
-    throw "Failed to prune old Gitee releases: $($_.Exception.Message)"
+    Start-Sleep -Seconds 3
 }
-
-try {
-    $old = Invoke-RestMethod -Uri "$repo/releases/tags/$Tag" -Headers $giteeHeaders
-    Write-Host "Deleting existing Gitee release $($old.id)..."
-    Invoke-RestMethod -Uri "$repo/releases/$($old.id)" -Method Delete -Headers $giteeHeaders
-} catch {
-    Write-Host 'No existing Gitee release for this tag'
+$leftReleases = @(Invoke-RestMethod -Uri "$repo/releases?page=1&per_page=100" -Headers $giteeHeaders)
+if ($leftReleases.Count -gt 0) {
+    $leftTags = @($leftReleases | ForEach-Object { $_.tag_name }) -join ', '
+    throw "Old Gitee releases still present after cleanup: $leftTags"
 }
+Write-Host 'Old Gitee releases and attachments cleaned'
 
 $body = @{ tag_name = $Tag; name = $Tag; body = $releaseBody; target_commitish = 'master' } | ConvertTo-Json -Compress
 $utf8NoBom = New-Object System.Text.UTF8Encoding $false
