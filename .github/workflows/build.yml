@@ -1359,6 +1359,7 @@ jobs:
         # Windows PowerShell 5.1 需要 Bypass 执行 *.ps1 步骤
         shell: 'powershell -ExecutionPolicy Bypass -command ". ''{0}''"'
     steps:
+      - uses: actions/checkout@v7
       - name: 安全护栏（禁止 PR / 非 tag 触发在本 runner 执行）
         run: |
           # NOTE: script content must stay ASCII — Windows PowerShell 5.1 reads .ps1 as ANSI
@@ -1377,74 +1378,23 @@ jobs:
             Write-Host "Renamed $($cn.Name) -> RemiliaPet_Qt6-windows-x64-static.exe"
           }
           Get-ChildItem release/
-      - name: 发布到 Gitee Release
+      - name: 准备 Gitee 资产
         run: |
-          $TAG = $env:GITHUB_REF -replace '^refs/tags/', ''
-          $VERSION = $TAG -replace '^v', ''
-          $repo = "https://gitee.com/api/v5/repos/xingguangk/remilia_pet_qt"
-          $headers = @{Authorization="token ${{ secrets.GITEE_TOKEN }}"}
+          $stage = "gitee-assets"
+          if (Test-Path $stage) { Remove-Item -Recurse -Force $stage }
+          New-Item -ItemType Directory -Force -Path $stage | Out-Null
+          Get-ChildItem RemiliaPet_Qt6-* -Exclude *static* | Copy-Item -Destination $stage
+          Copy-Item RemiliaPet_Qt6-win-x64-static.zip $stage
+          Copy-Item release/*.exe $stage
+          Get-ChildItem $stage | Select-Object Name, Length
+      - name: 发布到 Gitee Release
+        env:
+          GITEE_TOKEN: ${{ secrets.GITEE_TOKEN }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          & .\scripts\gitee-release.ps1 -Tag $env:TAG -AssetDir gitee-assets
 
-          try {
-            $gh = Invoke-RestMethod -Uri "https://api.github.com/repos/kxgx/remilia_pet_qt/releases/tags/$TAG" -Headers @{Authorization="token ${{ secrets.GITHUB_TOKEN }}"}
-            $releaseBody = $gh.body
-            Write-Host "Got GitHub release body ($($releaseBody.Length) chars)"
-          } catch {
-            Write-Host "GitHub release not ready, using fallback"
-            $releaseBody = "All platforms"
-          }
-
-          # Delete old release + create new (single job, no race condition)
-          try {
-            $old = Invoke-RestMethod -Uri "$repo/releases/tags/$TAG" -Headers $headers
-            Write-Host "Deleting old release $($old.id)..."
-            Invoke-RestMethod -Uri "$repo/releases/$($old.id)" -Method Delete -Headers $headers
-          } catch {
-            Write-Host "No old release to delete"
-          }
-          $body = @{tag_name=$TAG; name="v$VERSION"; body=$releaseBody; target_commitish="master"} | ConvertTo-Json -Compress
-          $utf8NoBom = New-Object System.Text.UTF8Encoding $false
-          [System.IO.File]::WriteAllText("$env:TEMP\gitee_body.json", $body, $utf8NoBom)
-          $RESP = & curl.exe -s -X POST "$repo/releases" -H "Authorization: token ${{ secrets.GITEE_TOKEN }}" -H "Content-Type: application/json; charset=utf-8" --data-binary "@$env:TEMP\gitee_body.json"
-          Remove-Item "$env:TEMP\gitee_body.json"
-          $RELEASE_ID = ($RESP | ConvertFrom-Json).id
-          Write-Host "Created release: $RELEASE_ID"
-
-          # Upload dynamic files
-          Get-ChildItem RemiliaPet_Qt6-* -Exclude *static* | ForEach-Object {
-            $name = $_.Name
-            Write-Host "Uploading $name..."
-            for ($r = 0; $r -lt 3; $r++) {
-              try {
-                & curl.exe -s -X POST "$repo/releases/$RELEASE_ID/attach_files" -H "Authorization: token ${{ secrets.GITEE_TOKEN }}" -F "file=@$($_.FullName);filename=$name"
-                Write-Host "  OK"
-                break
-              } catch {
-                if ($r -lt 2) { Write-Host "  Retry $($r+1)/3 after 15s..."; Start-Sleep 15 }
-                else { Write-Host "  FAILED"; throw }
-              }
-            }
-          }
-
-          # Upload static files
-          Get-ChildItem release/*.exe, release/*.zip | ForEach-Object {
-            $name = $_.Name
-            Write-Host "Uploading $name..."
-            for ($r = 0; $r -lt 3; $r++) {
-              try {
-                & curl.exe -s -X POST "$repo/releases/$RELEASE_ID/attach_files" -H "Authorization: token ${{ secrets.GITEE_TOKEN }}" -F "file=@$($_.FullName);filename=$name"
-                Write-Host "  OK"
-                break
-              } catch {
-                if ($r -lt 2) { Write-Host "  Retry $($r+1)/3 after 15s..."; Start-Sleep 15 }
-                else { Write-Host "  FAILED"; throw }
-              }
-            }
-          }
-          Write-Host "Done: Gitee release complete"
-
-  # ===================================================================
-  # Windows ARM64（同 deskflow）
-  # ===================================================================
   windows-arm64:
     name: Windows ARM64
     needs: [checks, deepsec]
