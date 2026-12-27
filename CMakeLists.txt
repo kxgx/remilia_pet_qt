@@ -37,6 +37,9 @@ if(STATIC_BUILD)
             set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
             add_link_options(/NODEFAULTLIB:MSVCRT /NODEFAULTLIB:MSVCRTD /NODEFAULTLIB:LIBCMTD)
         endif()
+        # 固定静态 Qt SDK 与当前 runner 的 C++/WinRT 头版本戳不同（LNK2038）：
+        # 仅忽略 detect_mismatch，其余链接检查保持开启。
+        add_link_options(/IGNORE:2038)
     endif()
     # Linux/macOS static: ensure static runtime if using GCC/Clang
     if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
@@ -120,14 +123,16 @@ target_link_libraries(RemiliaPet PRIVATE
     Qt6::Widgets
 )
 
-# ── 实验性功能系统库（均为 Windows SDK 自带，零新依赖）───────────────
+# ── Windows 扩展功能系统库（均为 Windows SDK 自带，零新依赖）──────────
 if(WIN32)
     # dinput8/dxguid：DirectInput 手柄轮询；windowsapp：WinRT 总括库（RoGetActivationFactory/RoInitialize，
     # SDK 不单独分发 combase.lib）；ole32：COM 运行时
     target_link_libraries(RemiliaPet PRIVATE dinput8 dxguid windowsapp ole32)
-    # C++/WinRT 投影头文件要求 /permissive-（两阶段查找），仅对该 TU 生效，
-    # 避免影响其他编译单元既有编译行为
-    set_source_files_properties(src/mediainfo_win.cpp PROPERTIES COMPILE_OPTIONS "/permissive-")
+    # C++/WinRT 投影头文件要求 /permissive-（两阶段查找），仅对该 TU 生效；
+    # 新版 MSVC 已弃用 <experimental/coroutine>，需显式关闭该弃用错误（STL1011）。
+    set_source_files_properties(src/mediainfo_win.cpp PROPERTIES
+        COMPILE_OPTIONS "/permissive-"
+        COMPILE_DEFINITIONS "_SILENCE_EXPERIMENTAL_COROUTINE_DEPRECATION_WARNINGS")
 endif()
 
 if(X11_FOUND)
