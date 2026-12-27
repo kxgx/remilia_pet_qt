@@ -4,8 +4,17 @@ set -euo pipefail
 # Gitee Go (build@gcc, Ubuntu 24.04 plugin image) downloads non-Linux GitHub
 # Release assets through multi-level domestic proxies with speed/time limits,
 # verifies SHA256 from sums.txt, then release@gitee attaches them.
-TAG="${1:-v1.0.11}"
+TAG="${1:-}"
 REPO="kxgx/remilia_pet_qt"
+
+if ! [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+  echo "[error] invalid or missing release tag: '${TAG}' (expected vX.Y.Z)" >&2
+  exit 1
+fi
+if [ ! -f ".github/release-notes/${TAG}.md" ]; then
+  echo "[error] release notes missing: .github/release-notes/${TAG}.md" >&2
+  exit 1
+fi
 
 # gh-proxy.org is the primary documented host (much faster than gh-proxy.com).
 PROXIES=(
