@@ -1,4 +1,4 @@
-// mediainfo_win.cpp — Windows SMTC（系统媒体传输控制）当前播放信息轮询（实验性功能：音乐信息显示）
+// mediainfo_win.cpp — Windows SMTC（系统媒体传输控制）当前播放信息轮询（Windows 扩展功能：音乐信息显示）
 // 零新依赖：C++/WinRT 投影头文件由 Windows SDK 自带（cppwinrt/winrt/windows.media.control.h），
 // 仅链接系统库 windowsapp.lib（WinRT 总括库）与 ole32.lib（SDK 不单独分发 combase.lib，见 CMakeLists.txt）。
 // 后台线程每 800ms 轮询当前会话，结果写入互斥锁保护的快照，
@@ -9,10 +9,14 @@
 #define NOMINMAX
 #include <windows.h>
 #include <unknwn.h>
+// 固定静态 Qt SDK 的 C++/WinRT 版本戳与当前 Windows SDK 头不同（LNK2038）。
+// 本项目只使用 WinRT 的 COM ABI；仅对本 TU 屏蔽 C++/WinRT 的 detect_mismatch 指令。
+#define detect_mismatch(name, value)
 #include <winrt/Windows.Foundation.h>
 #include <winrt/Windows.Foundation.Collections.h> // IVectorView 的 consume 定义在此顶层头（仅含 impl 分片会 C3779）
 #include <winrt/Windows.Media.Control.h>
 #include <winrt/Windows.Storage.Streams.h>
+#undef detect_mismatch
 
 #include <QMutex>
 #include <QMutexLocker>

@@ -37,9 +37,6 @@ if(STATIC_BUILD)
             set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
             add_link_options(/NODEFAULTLIB:MSVCRT /NODEFAULTLIB:MSVCRTD /NODEFAULTLIB:LIBCMTD)
         endif()
-        # 固定静态 Qt SDK 与当前 runner 的 C++/WinRT 头版本戳不同（LNK2038）：
-        # 仅忽略 detect_mismatch，其余链接检查保持开启。
-        add_link_options(/IGNORE:2038)
     endif()
     # Linux/macOS static: ensure static runtime if using GCC/Clang
     if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
