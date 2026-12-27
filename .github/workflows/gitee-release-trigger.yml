@@ -113,7 +113,23 @@ jobs:
           export PATH="$HOME/.local/bin:$PATH"
           printf '%s' "$GITEE_TOKEN" | gitee auth login --with-token
           gitee --version
-          gitee pipeline run -R xingguangk/remilia_pet_qt --ref master --file gitee-release.yml -p "RELEASE_TAG=${TAG}" --json --no-tui | tee gitee-run.json
+          # gitee-cli v0.3.4 的 pipeline run -p 把参数序列化为 {"name":...}，而 Gitee Go 接口
+          # 要求 {"key":...}（网页端同形），name 会被忽略并落回默认值 manual → 流水线立即失败。
+          # 这里直接调用 Gitee Go 接口，payload 与网页端保持一致。
+          payload="$(jq -nc --arg tag "$TAG" '{fileName:"gitee-release.yml",ref:"master",params:[{key:"RELEASE_TAG",value:$tag}]}')"
+          api="https://go-api.gitee.com/xingguangk/remilia_pet_qt/gitee-go/ipipe/rest/v5/pipelines/builds"
+          resp="$(curl -fsS -X POST \
+            -H "Authorization: Bearer ${GITEE_TOKEN}" \
+            -H "Content-Type: application/json" \
+            -H "Accept: application/json" \
+            -H "User-Agent: gitee-cli" \
+            --data "$payload" "$api")"
+          echo "$resp" | jq .
+          if ! jq -e '(.data.id != null) and ((.code == 0) or (.code == 200))' >/dev/null <<< "$resp"; then
+            echo "::error::Gitee Go 触发失败"
+            exit 1
+          fi
+          jq -c '.data' <<< "$resp" > gitee-run.json
           build_id="$(jq -r '.id' gitee-run.json)"
           test -n "$build_id" -a "$build_id" != "null"
           echo "build_id=${build_id}" >> "$GITHUB_OUTPUT"
@@ -141,7 +157,15 @@ jobs:
                 ;;
               FAILED|CANCELLED|TIMEOUT|SKIPPED)
                 echo "::error::Gitee Go build ${build_id} 结束状态：${status}"
-                echo "$view" | grep -oE 'https://go-api\.gitee\.com[^"]*log-server/v1/logs[^"]*' | sort -u | head -5 || true
+                # 失败后稍等再取完整 view（含 record/logger URL 与 inParams），便于排查参数或下载阶段问题
+                sleep 5
+                diagnostic="$(gitee pipeline build view "$build_id" -R xingguangk/remilia_pet_qt --json --no-tui || true)"
+                echo "----- Gitee Go build view -----"
+                if [ -n "$diagnostic" ]; then
+                  echo "$diagnostic" | jq '.' || echo "$diagnostic"
+                else
+                  echo "$view" | jq '.' || echo "$view"
+                fi
                 exit 1
                 ;;
             esac
