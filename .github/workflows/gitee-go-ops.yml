@@ -1,0 +1,33 @@
+name: Gitee Go 管理（gitee-cli 透传）
+
+on:
+  workflow_dispatch:
+    inputs:
+      args:
+        description: 'gitee CLI arguments (without leading gitee)'
+        required: true
+        type: string
+        default: 'pipeline list -R xingguangk/remilia_pet_qt --ref master --json --no-tui'
+
+permissions:
+  contents: read
+
+jobs:
+  ops:
+    name: gitee-cli
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install gitee-cli
+        run: |
+          curl -fsSL https://gitee.com/oschina/gitee-cli/raw/main/scripts/install.sh | sh
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+      - name: Login and run
+        env:
+          GITEE_TOKEN: ${{ secrets.GITEE_TOKEN }}
+          GITEE_ARGS: ${{ inputs.args }}
+        run: |
+          printf '%s' "$GITEE_TOKEN" | gitee auth login --with-token
+          gitee --version
+          bash -c "gitee $GITEE_ARGS"
