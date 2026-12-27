@@ -2,11 +2,6 @@ version: '1.0'
 name: gitee-release-sync
 displayName: Gitee Release 同步（Windows/macOS）
 
-variables:
-  RELEASE_TAG:
-    type: TEXT
-    default: v1.0.11
-
 triggers:
   trigger: manual
 
@@ -22,7 +17,7 @@ stages:
         gccVersion: '10.3'
         commands:
           - set -e
-          - bash scripts/gitee-go-publish.sh "${RELEASE_TAG}"
+          - bash scripts/gitee-go-publish.sh v1.0.11
           - ls -lh RemiliaPet_Qt6-* sums.txt changelog.txt
         artifacts:
           - name: GITEE_RELEASE_ASSETS
@@ -48,9 +43,9 @@ stages:
       - step: release@gitee
         name: publish_release
         displayName: Gitee Release（Windows/macOS）
-        releaseName: ${RELEASE_TAG}
-        description: .github/release-notes/${RELEASE_TAG}.md
-        tagName: ${RELEASE_TAG}
+        releaseName: v1.0.11
+        description: .github/release-notes/v1.0.11.md
+        tagName: v1.0.11
         upstreamArtifact:
           - GITEE_RELEASE_ASSETS
         assertFiles:
