@@ -40,12 +40,17 @@ try {
 # alone does NOT reliably reclaim its attachments, so delete every attachment
 # explicitly, then delete the release, then verify no old releases remain.
 for ($pass = 0; $pass -lt 3; $pass++) {
-    $oldReleases = @(Invoke-RestMethod -Uri "$repo/releases?page=1&per_page=100" -Headers $giteeHeaders)
+    $oldReleases = @()
+    $oldResp = Invoke-RestMethod -Uri "$repo/releases?page=1&per_page=100" -Headers $giteeHeaders
+    if ($oldResp -is [System.Array]) { $oldReleases = $oldResp } elseif ($null -ne $oldResp) { $oldReleases = @($oldResp) }
     if ($oldReleases.Count -eq 0) { break }
     foreach ($rel in $oldReleases) {
         Write-Host "Pruning Gitee release $($rel.tag_name) (id=$($rel.id)) to free attachment quota..."
         $oldAttachments = @()
-        try { $oldAttachments = @(Invoke-RestMethod -Uri "$repo/releases/$($rel.id)/attach_files?page=1&per_page=100" -Headers $giteeHeaders) } catch { Write-Host "  (no attachment list: $($_.Exception.Message))" }
+        try {
+            $attResp = Invoke-RestMethod -Uri "$repo/releases/$($rel.id)/attach_files?page=1&per_page=100" -Headers $giteeHeaders
+            if ($attResp -is [System.Array]) { $oldAttachments = $attResp } elseif ($null -ne $attResp) { $oldAttachments = @($attResp) }
+        } catch { Write-Host "  (no attachment list: $($_.Exception.Message))" }
         foreach ($att in $oldAttachments) {
             Write-Host "  Deleting attachment $($att.name) (id=$($att.id))..."
             Invoke-RestMethod -Uri "$repo/releases/$($rel.id)/attach_files/$($att.id)" -Method Delete -Headers $giteeHeaders
@@ -54,7 +59,9 @@ for ($pass = 0; $pass -lt 3; $pass++) {
     }
     Start-Sleep -Seconds 3
 }
-$leftReleases = @(Invoke-RestMethod -Uri "$repo/releases?page=1&per_page=100" -Headers $giteeHeaders)
+$leftReleases = @()
+$leftResp = Invoke-RestMethod -Uri "$repo/releases?page=1&per_page=100" -Headers $giteeHeaders
+if ($leftResp -is [System.Array]) { $leftReleases = $leftResp } elseif ($null -ne $leftResp) { $leftReleases = @($leftResp) }
 if ($leftReleases.Count -gt 0) {
     $leftTags = @($leftReleases | ForEach-Object { $_.tag_name }) -join ', '
     throw "Old Gitee releases still present after cleanup: $leftTags"
@@ -94,7 +101,9 @@ foreach ($file in $files) {
     if (-not $uploaded) { throw "Failed to upload $name to Gitee release $RELEASE_ID" }
 }
 
-$attached = @(Invoke-RestMethod -Uri "$repo/releases/$RELEASE_ID/attach_files?page=1&per_page=100" -Headers $giteeHeaders)
+$attached = @()
+$attachedResp = Invoke-RestMethod -Uri "$repo/releases/$RELEASE_ID/attach_files?page=1&per_page=100" -Headers $giteeHeaders
+if ($attachedResp -is [System.Array]) { $attached = $attachedResp } elseif ($null -ne $attachedResp) { $attached = @($attachedResp) }
 $attachedNames = @($attached | ForEach-Object { $_.name })
 $missing = @($files | Where-Object { $attachedNames -notcontains $_.Name } | ForEach-Object { $_.Name })
 if ($missing.Count -gt 0) { throw "Gitee attachments missing after upload: $($missing -join ', ')" }
