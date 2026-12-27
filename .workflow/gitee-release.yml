@@ -7,7 +7,9 @@ displayName: Gitee Release 同步（Windows/macOS）
 # The default is intentionally not a valid tag: a manual Gitee Go run without
 # the parameter fails fast instead of republishing an old version.
 variables:
-  RELEASE_TAG: manual
+  RELEASE_TAG:
+    type: TEXT
+    default: manual
 
 triggers:
   trigger: manual
