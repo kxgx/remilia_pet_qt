@@ -1,4 +1,4 @@
-# 实验功能（仅 Windows）
+# Windows 扩展功能（仅 Windows）
 
 > **仅 Windows 提供**：手柄键位显示依赖 XInput/DirectInput，音乐信息显示依赖系统媒体控制（SMTC）；macOS / Linux / FreeBSD 正常编译运行，但不提供这些功能。代码、线程与约束细节见 [项目约束文件](项目约束文件.md) 第七章。
 
