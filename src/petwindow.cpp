@@ -14,6 +14,7 @@
 #include <QScreen>
 #include <QImageReader>
 #include <QFile>
+#include <QSaveFile>
 #include <QDir>
 #include <QStandardPaths>
 #include <QUrl>
@@ -43,12 +44,19 @@
 #include <QActionGroup>
 #include <QWindow>
 #include <QFileDialog>
+#include <QDialog>
+#include <QEvent>
+#include <QSignalBlocker>
 #include <QDesktopServices>
 #include <cmath>
 #include "inappfiledialog.h"
 #include "resourcewindow.h"
 #include "keydisplaywindow.h"
+#include "gamepadwindow.h"
+#include "musicwindow.h"
 #include "keyhook.h"
+#include "gamepad.h"
+#include "mediainfo.h"
 
 // 键位显示钩子回调的桌宠实例（构造函数中赋值，声明须在构造函数之前）
 static DesktopPet *s_keyPet = nullptr;
@@ -122,7 +130,6 @@ static void applyColorAdjustment(QImage &image, int hueDegrees, int saturationPe
         }
     }
 }
-
 #include <QFileInfo>
 #ifdef Q_OS_WIN
 #include <windows.h>
@@ -948,6 +955,18 @@ class AppearanceWindow : public QWidget
         positionNearPet();
     }
 
+    // 托盘/其他入口修改透明度时同步本窗滑块与数值，避免两边状态不一致。
+    // 用 QSignalBlocker 防止 setValue 触发 valueChanged 回写 m_pet。
+    void syncOpacity(int percent)
+    {
+        if (m_opacitySlider)
+        {
+            const QSignalBlocker blocker(m_opacitySlider);
+            m_opacitySlider->setValue(qBound(20, percent, 100));
+        }
+        updateValueLabels();
+    }
+
     private:
     void initUi()
     {
@@ -1262,6 +1281,7 @@ DesktopPet::DesktopPet(QWidget *parent) : QLabel(parent)
     m_colorHue = qBound(-180, readAppearanceInt("appearance/hue", 0), 180);
     m_colorSaturation = qBound(0, readAppearanceInt("appearance/saturation", 100), 200);
     m_colorBrightness = qBound(50, readAppearanceInt("appearance/brightness", 100), 150);
+    qApp->installEventFilter(this);
     m_systemDefaultFont = QApplication::font();
     applyFontPreference();
 
@@ -1293,10 +1313,12 @@ DesktopPet::DesktopPet(QWidget *parent) : QLabel(parent)
 
     connect(qApp, &QApplication::aboutToQuit, this, &DesktopPet::saveSettings);
 
+    refreshAutoStartState();
     setupTrayIcon();
     s_keyPet = this;
 
     playSound("start.wav");
+    applyGlobalOpacity();
     show();
 
     startScreenTracking();
@@ -1306,6 +1328,8 @@ DesktopPet::DesktopPet(QWidget *parent) : QLabel(parent)
 DesktopPet::~DesktopPet()
 {
     m_closing = true;
+    if (qApp)
+        qApp->removeEventFilter(this);
     if (m_appearanceWindow)
     {
         m_appearanceWindow->close();
@@ -1316,6 +1340,11 @@ DesktopPet::~DesktopPet()
         disconnect(m_movie, &QMovie::frameChanged, this, &DesktopPet::manualPaintFrame);
         m_movie->stop();
     }
+#ifdef Q_OS_WIN
+    // 实验性功能后端清理：线程 join 与设备释放必须在进程退出前完成
+    shutdownGamepad();
+    stopMediaInfo();
+#endif
 }
 
 void DesktopPet::preloadNativeSizes()
@@ -1426,12 +1455,10 @@ void DesktopPet::manualPaintFrame(int)
     {
         QImage img = scaled.toImage().convertToFormat(QImage::Format_ARGB32);
         applyColorAdjustment(img, m_colorHue, m_colorSaturation, m_colorBrightness);
-        p.setOpacity(m_petOpacity / 100.0);
         p.drawImage(cw - scaled.width(), ch - scaled.height(), img);
     }
     else
     {
-        p.setOpacity(m_petOpacity / 100.0);
         p.drawPixmap(cw - scaled.width(), ch - scaled.height(), scaled);
     }
     p.end();
@@ -1441,11 +1468,63 @@ void DesktopPet::manualPaintFrame(int)
 void DesktopPet::setPetOpacity(int percent)
 {
     const int value = qBound(20, percent, 100);
-    if (m_petOpacity == value)
-        return;
     m_petOpacity = value;
-    if (m_movie)
-        manualPaintFrame(m_movie->currentFrameNumber());
+    // 无条件重新套用：同值点击也刷新（托盘可勾选动作点击会先自行翻转勾选状态）
+    applyGlobalOpacity();
+    if (auto *w = dynamic_cast<AppearanceWindow *>(m_appearanceWindow.data()))
+        w->syncOpacity(value);
+    // 同一数值也重新同步勾选状态：托盘可勾选动作点击后会先自行翻转
+    syncTrayOpacityActions();
+}
+
+void DesktopPet::applyWindowOpacity(QWidget *window) const
+{
+    if (window)
+        window->setWindowOpacity(m_petOpacity / 100.0);
+}
+
+// 全局透明度：所有顶层功能窗口统一 setWindowOpacity（含子控件/文字/边框）。
+// QMenu / QDialog / 弹层（托盘/右键菜单、文件/内嵌文件浏览器/消息框、tooltip）保持不透明，
+// 既保证低透明度下仍可操作，也让托盘菜单成为可靠的调节兜底。
+void DesktopPet::applyGlobalOpacity()
+{
+    for (QWidget *w : QApplication::topLevelWidgets())
+    {
+        if (!w || !w->isWindow())
+            continue;
+        const Qt::WindowType type = w->windowType();
+        if (qobject_cast<QMenu *>(w) || qobject_cast<QDialog *>(w) || type == Qt::Popup || type == Qt::ToolTip)
+            continue;
+        applyWindowOpacity(w);
+    }
+}
+
+bool DesktopPet::eventFilter(QObject *watched, QEvent *event)
+{
+    if (event && event->type() == QEvent::Show)
+    {
+        if (QWidget *w = qobject_cast<QWidget *>(watched))
+        {
+            const Qt::WindowType type = w->windowType();
+            if (w->isWindow() && !qobject_cast<QMenu *>(w) && !qobject_cast<QDialog *>(w) && type != Qt::Popup && type != Qt::ToolTip)
+                applyWindowOpacity(w);
+        }
+    }
+    return QLabel::eventFilter(watched, event);
+}
+
+void DesktopPet::syncTrayOpacityActions()
+{
+    if (!m_trayOpacityMenu)
+        return;
+    m_trayOpacityMenu->setTitle(QString::fromUtf8("\u900F\u660E\u5EA6") + QString(" (%1%)").arg(m_petOpacity));
+    for (QAction *action : m_trayOpacityMenu->actions())
+    {
+        bool ok = false;
+        const int value = action->data().toInt(&ok);
+        if (ok)
+            action->setChecked(value == m_petOpacity);
+    }
 }
 
 void DesktopPet::setGlobalColor(int hue, int saturation, int brightness)
@@ -1534,6 +1613,15 @@ void DesktopPet::updateSideWindowPositions()
         if (w->isVisible())
             w->updateScaleAndPosition(m_scale);
     if (auto *w = dynamic_cast<KeyDisplayWindow *>(m_keyWindow.data()))
+        if (w->isVisible())
+            w->updateScaleAndPosition(m_scale);
+    if (auto *w = dynamic_cast<GamepadWindow *>(m_gamepadWindow.data()))
+        if (w->isVisible())
+            w->updateScaleAndPosition(m_scale);
+    if (auto *w = dynamic_cast<GamepadKeyWindow *>(m_gamepadKeyWindow.data()))
+        if (w->isVisible())
+            w->updateScaleAndPosition(m_scale);
+    if (auto *w = dynamic_cast<MusicWindow *>(m_musicWindow.data()))
         if (w->isVisible())
             w->updateScaleAndPosition(m_scale);
 }
@@ -1668,6 +1756,7 @@ void DesktopPet::wheelEvent(QWheelEvent *event)
 void DesktopPet::contextMenuEvent(QContextMenuEvent *)
 {
     QMenu menu(this);
+    refreshAutoStartState();
     int fs = qMax(9, (int)(15 * m_scale));
     int pv = qMax(4, (int)(8 * m_scale));
     int ph = qMax(12, (int)(24 * m_scale));
@@ -1839,6 +1928,9 @@ void DesktopPet::contextMenuEvent(QContextMenuEvent *)
     QAction *mouseAction = menu.addAction(QString::fromUtf8("\u9F20\u6807\u7A7F\u900F"));
     mouseAction->setCheckable(true);
     mouseAction->setChecked(m_mouseTransparent);
+    QAction *autoStartAction = menu.addAction(QString::fromUtf8("\u767B\u5F55\u65F6\u81EA\u542F"));
+    autoStartAction->setCheckable(true);
+    autoStartAction->setChecked(m_autoStart);
     QAction *keyAction = menu.addAction(QString::fromUtf8("\u2328 \u952E\u4F4D\u663E\u793A"));
     keyAction->setCheckable(true);
     keyAction->setChecked(m_keyDisplayEnabled);
@@ -1877,6 +1969,8 @@ void DesktopPet::contextMenuEvent(QContextMenuEvent *)
         toggleStayOnTop();
     else if (chosen == mouseAction)
         toggleMouseTransparent();
+    else if (chosen == autoStartAction)
+        toggleAutoStart();
     else if (chosen == keyAction)
         toggleKeyDisplay();
     else if (chosen == keyTopAction)
@@ -2213,6 +2307,7 @@ void DesktopPet::saveSettings()
     s.setValue("appearance/brightness", m_colorBrightness);
     s.setValue("stayOnTop", m_stayOnTop);
     s.setValue("mouseTransparent", m_mouseTransparent);
+    s.setValue("autoStart", m_autoStart);
     s.setValue("keyDisplay", m_keyDisplayEnabled);
     s.setValue("keyDisplayOnTop", m_keyDisplayOnTop);
     s.sync();
@@ -2443,20 +2538,28 @@ void DesktopPet::toggleKeyDisplayOnTop()
 
 // 键位窗口置顶规则：全局置顶开启时所有窗口置顶（开关自然失效，无冲突）；
 // 全局置顶关闭时，置顶模式开关独立决定键位窗口是否仍保持置顶。
+// 手柄/音乐窗同属"键位显示"功能组，沿用同一置顶规则。
 void DesktopPet::applyKeyWindowTop()
 {
-    if (!m_keyWindow)
-        return;
-    QWidget *w = m_keyWindow.data();
-    Qt::WindowFlags wf = w->windowFlags();
-    bool onTop = m_stayOnTop || m_keyDisplayOnTop;
-    if (onTop)
-        wf |= Qt::WindowStaysOnTopHint;
-    else
-        wf &= ~Qt::WindowStaysOnTopHint;
-    w->setWindowFlags(wf);
-    if (w->isVisible())
-        w->show();
+    auto applyTop = [this](QPointer<QWidget> &win)
+    {
+        QWidget *w = win.data();
+        if (!w)
+            return;
+        Qt::WindowFlags wf = w->windowFlags();
+        const bool onTop = m_stayOnTop || m_keyDisplayOnTop;
+        if (onTop)
+            wf |= Qt::WindowStaysOnTopHint;
+        else
+            wf &= ~Qt::WindowStaysOnTopHint;
+        w->setWindowFlags(wf);
+        if (w->isVisible())
+            w->show();
+    };
+    applyTop(m_keyWindow);
+    applyTop(m_gamepadWindow);
+    applyTop(m_gamepadKeyWindow);
+    applyTop(m_musicWindow);
 }
 
 void DesktopPet::applyKeyDisplay()
@@ -2464,6 +2567,26 @@ void DesktopPet::applyKeyDisplay()
     if (m_keyDisplayEnabled)
     {
         startGlobalKeyHook();
+#ifdef Q_OS_WIN
+        // 实验性功能：手柄键位显示（30ms 轮询）+ 音乐信息显示（800ms 轮询）
+        initGamepad();
+        startMediaInfo();
+        if (!m_gamepadPollTimer)
+        {
+            m_gamepadPollTimer = new QTimer(this);
+            m_gamepadPollTimer->setInterval(30);
+            connect(m_gamepadPollTimer, &QTimer::timeout, this, &DesktopPet::pollGamepadState);
+        }
+        m_gamepadPollTimer->start();
+        if (!m_musicPollTimer)
+        {
+            m_musicPollTimer = new QTimer(this);
+            m_musicPollTimer->setInterval(800);
+            connect(m_musicPollTimer, &QTimer::timeout, this, &DesktopPet::pollMediaInfo);
+        }
+        m_musicPollTimer->start();
+        m_gamepadAnnounceChecked = false; // 重新开启：无手柄时允许再提示一次"手柄未连接"
+#endif
     }
     else
     {
@@ -2475,6 +2598,29 @@ void DesktopPet::applyKeyDisplay()
             m_keyWindow->close();
             m_keyWindow = nullptr;
         }
+#ifdef Q_OS_WIN
+        shutdownGamepad();
+        stopMediaInfo();
+        if (m_gamepadPollTimer)
+            m_gamepadPollTimer->stop();
+        if (m_musicPollTimer)
+            m_musicPollTimer->stop();
+        if (m_gamepadWindow)
+        {
+            m_gamepadWindow->close();
+            m_gamepadWindow = nullptr;
+        }
+        if (m_gamepadKeyWindow)
+        {
+            m_gamepadKeyWindow->close();
+            m_gamepadKeyWindow = nullptr;
+        }
+        if (m_musicWindow)
+        {
+            m_musicWindow->close();
+            m_musicWindow = nullptr;
+        }
+#endif
     }
     if (m_trayKeyAction)
         m_trayKeyAction->setChecked(m_keyDisplayEnabled);
@@ -2482,6 +2628,58 @@ void DesktopPet::applyKeyDisplay()
     {
         m_trayKeyTopAction->setChecked(m_keyDisplayOnTop);
         m_trayKeyTopAction->setEnabled(m_keyDisplayEnabled);
+    }
+}
+
+// 手柄轮询（30ms）：有输入时驱动手柄图 + 文字气泡显示；断开事件显示"手柄未连接" 2 秒；
+// 开启开关且始终无手柄时提示一次"手柄未连接"
+void DesktopPet::pollGamepadState()
+{
+    if (!m_keyDisplayEnabled)
+        return;
+    GamepadState st;
+    if (!pollGamepad(st))
+    {
+        if (!m_gamepadAnnounceChecked)
+        {
+            m_gamepadAnnounceChecked = true;
+            if (!m_gamepadKeyWindow)
+                m_gamepadKeyWindow = new GamepadKeyWindow(this, m_scale, m_stayOnTop || m_keyDisplayOnTop);
+            static_cast<GamepadKeyWindow *>(m_gamepadKeyWindow.data())->showDisconnectedNotice();
+        }
+        return;
+    }
+    m_gamepadAnnounceChecked = true;
+    if (st.pending)
+        return; // DI 候选存在但尚未产生输入：不显示 UI、不当作断开（保留提示气泡等待计时）
+    if (!m_gamepadWindow)
+        m_gamepadWindow = new GamepadWindow(this, m_scale, m_stayOnTop || m_keyDisplayOnTop);
+    if (!m_gamepadKeyWindow)
+        m_gamepadKeyWindow = new GamepadKeyWindow(this, m_scale, m_stayOnTop || m_keyDisplayOnTop);
+    static_cast<GamepadWindow *>(m_gamepadWindow.data())->showState(st);
+    static_cast<GamepadKeyWindow *>(m_gamepadKeyWindow.data())->showState(st);
+}
+
+// 音乐信息轮询（800ms）：有媒体会话且标题非空时显示，否则隐藏
+void DesktopPet::pollMediaInfo()
+{
+    if (!m_keyDisplayEnabled)
+        return;
+    const MediaInfoSnapshot snap = mediaInfoSnapshot();
+    if (!snap.hasSession || snap.title.trimmed().isEmpty())
+    {
+        if (m_musicWindow)
+            m_musicWindow->hide();
+        return;
+    }
+    if (!m_musicWindow)
+        m_musicWindow = new MusicWindow(this, m_scale, m_stayOnTop || m_keyDisplayOnTop);
+    auto *w = static_cast<MusicWindow *>(m_musicWindow.data());
+    w->updateInfo(snap);
+    if (!w->isVisible())
+    {
+        w->show();
+        w->raise();
     }
 }
 
@@ -2525,6 +2723,10 @@ void DesktopPet::setupTrayIcon()
     m_trayMouseAction = m_trayMenu->addAction(QString::fromUtf8("鼠标穿透"));
     m_trayMouseAction->setCheckable(true);
     connect(m_trayMouseAction, &QAction::triggered, this, &DesktopPet::toggleMouseTransparent);
+    m_trayAutoStartAction = m_trayMenu->addAction(QString::fromUtf8("\u767B\u5F55\u65F6\u81EA\u542F"));
+    m_trayAutoStartAction->setCheckable(true);
+    m_trayAutoStartAction->setChecked(m_autoStart);
+    connect(m_trayAutoStartAction, &QAction::triggered, this, &DesktopPet::toggleAutoStart);
     m_trayMenu->addSeparator();
     m_trayKeyAction = m_trayMenu->addAction(QString::fromUtf8("\u2328 \u952E\u4F4D\u663E\u793A"));
     m_trayKeyAction->setCheckable(true);
@@ -2538,6 +2740,27 @@ void DesktopPet::setupTrayIcon()
     m_trayMenu->addSeparator();
     QAction *appearanceAction = m_trayMenu->addAction(QString::fromUtf8("\U0001F3A8 \u5916\u89C2\u8C03\u8282"));
     connect(appearanceAction, &QAction::triggered, this, &DesktopPet::startAppearanceFeature);
+    // 托盘兜底：全局透明度可通过托盘菜单直接调节；即使外观侧窗本身已淡出仍可操作。
+    // 百分比为 10% 步进，勾选当前值；「重置透明度」只恢复透明度（100%），不改颜色。
+    m_trayOpacityMenu = m_trayMenu->addMenu(QString::fromUtf8("\u900F\u660E\u5EA6"));
+    for (int percent = 20; percent <= 100; percent += 10)
+    {
+        QAction *opacityAction = m_trayOpacityMenu->addAction(QString("%1%").arg(percent));
+        opacityAction->setCheckable(true);
+        opacityAction->setData(percent);
+        connect(opacityAction, &QAction::triggered, this, [this, percent]()
+                {
+            setPetOpacity(percent);
+            saveSettings(); });
+    }
+    m_trayOpacityMenu->addSeparator();
+    QAction *resetOpacityAction = m_trayOpacityMenu->addAction(QString::fromUtf8("\u91CD\u7F6E\u900F\u660E\u5EA6"));
+    connect(resetOpacityAction, &QAction::triggered, this, [this]()
+            {
+        setPetOpacity(100);
+        saveSettings(); });
+    connect(m_trayOpacityMenu, &QMenu::aboutToShow, this, &DesktopPet::syncTrayOpacityActions);
+    syncTrayOpacityActions();
     m_trayScreenMenu = m_trayMenu->addMenu(QString::fromUtf8("\U0001F5A5 \u9009\u62E9\u663E\u793A\u5668\u5E38\u9A7B"));
     populateScreenMenu(m_trayScreenMenu);
     connect(m_trayScreenMenu, &QMenu::aboutToShow, this, [this]()
@@ -2565,7 +2788,193 @@ void DesktopPet::setupTrayIcon()
         if (reason == QSystemTrayIcon::Trigger) {
             if (isVisible()) hide(); else show();
         } });
+    connect(m_trayMenu, &QMenu::aboutToShow, this, [this]()
+            { refreshAutoStartState(); });
     m_trayIcon->show();
+}
+
+// ========== 登录时自启（Windows HKCU Run / macOS LaunchAgent / Linux XDG autostart） ==========
+
+void DesktopPet::refreshAutoStartState()
+{
+#ifdef Q_OS_WIN
+    QSettings run(QString::fromLatin1("HKEY_CURRENT_USER\\Software\\Microsoft\\Windows\\CurrentVersion\\Run"), QSettings::NativeFormat);
+    QSettings approved(QString::fromLatin1("HKEY_CURRENT_USER\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\StartupApproved\\Run"), QSettings::NativeFormat);
+    const QString name = QString::fromUtf8("\u857E\u7C73\u57C3\u5C14\u684C\u5BA0");
+    // 任务管理器/设置里的“启动”开关禁用时不会删除 Run 值，而是写 StartupApproved 二进制禁用标记
+    // （首字节为奇数，如 0x03/0x07；偶数 0x02/0x06 为启用）。必须同时读取两者才是真实生效状态。
+    const bool runPresent = !run.value(name).toString().trimmed().isEmpty();
+    const QByteArray approvedValue = approved.value(name).toByteArray();
+    const bool disabledByApproved = !approvedValue.isEmpty() && (static_cast<quint8>(approvedValue.at(0)) & 1) != 0;
+    m_autoStart = runPresent && !disabledByApproved;
+#elif defined(Q_OS_MACOS)
+    const QString plistPath = QDir::homePath() + QStringLiteral("/Library/LaunchAgents/com.remilia.pet.autostart.plist");
+    m_autoStart = QFile::exists(plistPath);
+#elif defined(Q_OS_LINUX) || defined(Q_OS_FREEBSD)
+    const QString userFile = QDir::homePath() + QStringLiteral("/.config/autostart/remilia-pet.desktop");
+    if (QFile::exists(userFile))
+    {
+        bool enabled = true;
+        QFile f(userFile);
+        if (f.open(QIODevice::ReadOnly))
+        {
+            // 按行解析键值，避免注释/空格写法误判
+            while (!f.atEnd())
+            {
+                const QString line = QString::fromUtf8(f.readLine()).trimmed();
+                if (line.isEmpty() || line.startsWith('#') || !line.contains('='))
+                    continue;
+                const QString key = line.section('=', 0, 0).trimmed();
+                const QString value = line.section('=', 1).trimmed();
+                if ((key == QStringLiteral("Hidden") && value.compare(QStringLiteral("true"), Qt::CaseInsensitive) == 0) ||
+                    (key == QStringLiteral("X-GNOME-Autostart-enabled") && value.compare(QStringLiteral("false"), Qt::CaseInsensitive) == 0))
+                    enabled = false;
+            }
+        }
+        m_autoStart = enabled;
+    }
+    else
+    {
+        // 包安装默认写入系统级 XDG autostart（用户登录时启动）
+        m_autoStart = QFile::exists(QStringLiteral("/etc/xdg/autostart/remilia-pet.desktop"));
+    }
+#else
+    m_autoStart = false;
+#endif
+    if (m_trayAutoStartAction)
+        m_trayAutoStartAction->setChecked(m_autoStart);
+}
+
+void DesktopPet::applyAutoStart()
+{
+#ifdef Q_OS_WIN
+    const QString name = QString::fromUtf8("\u857E\u7C73\u57C3\u5C14\u684C\u5BA0");
+    QSettings run(QString::fromLatin1("HKEY_CURRENT_USER\\Software\\Microsoft\\Windows\\CurrentVersion\\Run"), QSettings::NativeFormat);
+    QSettings approved(QString::fromLatin1("HKEY_CURRENT_USER\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\StartupApproved\\Run"), QSettings::NativeFormat);
+    if (m_autoStart)
+    {
+        const QString exe = QDir::toNativeSeparators(QCoreApplication::applicationFilePath());
+        run.setValue(name, QString("\"%1\"").arg(exe));
+        run.sync();
+        // Run 写入成功后再清任务管理器「启动应用」里可能存在的“已禁用”标记，确保下次登录真的启动
+        approved.remove(name);
+        approved.sync();
+    }
+    else
+    {
+        run.remove(name);
+        run.sync();
+        approved.remove(name);
+        approved.sync();
+    }
+#elif defined(Q_OS_MACOS)
+    const QString plistPath = QDir::homePath() + QStringLiteral("/Library/LaunchAgents/com.remilia.pet.autostart.plist");
+    if (m_autoStart)
+    {
+        QDir().mkpath(QDir::homePath() + QStringLiteral("/Library/LaunchAgents"));
+        auto xmlEscape = [](QString value)
+        {
+            value.replace('&', QStringLiteral("&amp;"));
+            value.replace('<', QStringLiteral("&lt;"));
+            value.replace('>', QStringLiteral("&gt;"));
+            value.replace('"', QStringLiteral("&quot;"));
+            value.replace('\'', QStringLiteral("&apos;"));
+            return value;
+        };
+        // 正式版是 .app bundle：用 open -a 完整路径，避免依赖 LaunchServices 按名称解析；
+        // 开发目录里的裸可执行文件则直接以自身路径启动。
+        const QString bundlePath = QDir::cleanPath(QDir(QCoreApplication::applicationDirPath()).absoluteFilePath(QStringLiteral("../..")));
+        QString programArguments;
+        if (bundlePath.endsWith(QStringLiteral(".app"), Qt::CaseInsensitive) && QDir(bundlePath).exists())
+            programArguments = QStringLiteral("        <string>/usr/bin/open</string>\n        <string>-a</string>\n        <string>%1</string>\n").arg(xmlEscape(bundlePath));
+        else
+            programArguments = QStringLiteral("        <string>%1</string>\n").arg(xmlEscape(QCoreApplication::applicationFilePath()));
+        const QString content = QStringLiteral("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
+                                               "<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n"
+                                               "<plist version=\"1.0\">\n<dict>\n"
+                                               "    <key>Label</key>\n    <string>com.remilia.pet.autostart</string>\n"
+                                               "    <key>ProgramArguments</key>\n    <array>\n%1    </array>\n"
+                                               "    <key>RunAtLoad</key>\n    <true/>\n"
+                                               "    <key>LimitLoadToSessionType</key>\n    <string>Aqua</string>\n"
+                                               "</dict>\n</plist>\n")
+                                    .arg(programArguments);
+        QSaveFile f(plistPath);
+        if (f.open(QIODevice::WriteOnly))
+        {
+            f.setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner);
+            f.write(content.toUtf8());
+            f.commit();
+        }
+    }
+    else
+    {
+        QFile::remove(plistPath);
+    }
+#elif defined(Q_OS_LINUX) || defined(Q_OS_FREEBSD)
+    const QString userDir = QDir::homePath() + QStringLiteral("/.config/autostart");
+    const QString userFile = userDir + QStringLiteral("/remilia-pet.desktop");
+    const bool systemFile = QFile::exists(QStringLiteral("/etc/xdg/autostart/remilia-pet.desktop"));
+    QString execPath = qEnvironmentVariable("APPIMAGE");
+    if (execPath.isEmpty())
+        execPath = QCoreApplication::applicationFilePath();
+    // Desktop Entry Exec: 引号内 " ` $ \ 需反斜杠转义，% 需写为 %%
+    auto execQuote = [](QString value)
+    {
+        value.replace('%', QStringLiteral("%%"));
+        value.replace('\\', QStringLiteral("\\\\"));
+        value.replace('"', QStringLiteral("\\\""));
+        value.replace('`', QStringLiteral("\\`"));
+        value.replace('$', QStringLiteral("\\$"));
+        return QStringLiteral("\"%1\"").arg(value);
+    };
+    if (m_autoStart)
+    {
+        QDir().mkpath(userDir);
+        const QString content = QStringLiteral("[Desktop Entry]\n"
+                                               "Type=Application\n"
+                                               "Name=%1\n"
+                                               "Exec=%2\n"
+                                               "Icon=remilia-pet\n"
+                                               "Terminal=false\n"
+                                               "X-GNOME-Autostart-enabled=true\n")
+                                    .arg(QString::fromUtf8("\u857E\u7C73\u57C3\u5C14\u684C\u5BA0"), execQuote(execPath));
+        QSaveFile f(userFile);
+        if (f.open(QIODevice::WriteOnly))
+        {
+            f.setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ReadGroup | QFileDevice::ReadOther);
+            f.write(content.toUtf8());
+            f.commit();
+        }
+    }
+    else if (systemFile)
+    {
+        // 用户级同名单文件优先级高于 /etc/xdg，Hidden=true 可覆盖并禁用系统级自启
+        QDir().mkpath(userDir);
+        QSaveFile f(userFile);
+        if (f.open(QIODevice::WriteOnly))
+        {
+            f.setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ReadGroup | QFileDevice::ReadOther);
+            // Hidden=true 覆盖项仍写入有效 Exec，兼容会校验必需键的实现
+            f.write(QStringLiteral("[Desktop Entry]\nType=Application\nName=%1\nExec=%2\nHidden=true\n")
+                        .arg(QString::fromUtf8("\u857E\u7C73\u57C3\u5C14\u684C\u5BA0"), execQuote(execPath))
+                        .toUtf8());
+            f.commit();
+        }
+    }
+    else
+    {
+        QFile::remove(userFile);
+    }
+#endif
+}
+
+void DesktopPet::toggleAutoStart()
+{
+    m_autoStart = !m_autoStart;
+    applyAutoStart();
+    // 写后回读：注册表写入失败时界面勾选状态不会假装成功
+    refreshAutoStartState();
+    saveSettings();
 }
 
 void DesktopPet::toggleMouseTransparent()

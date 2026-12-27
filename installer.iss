@@ -8,7 +8,7 @@
 
 #define MyAppName "蕾米埃尔桌宠"
 #define MyAppExeName "蕾米埃尔桌宠_Qt6.exe"
-#define MyAppVersion "1.0.11"
+#define MyAppVersion "1.0.12"
 #define MyAppPublisher "b站星光-k"
 #define MyAppURL "https://space.bilibili.com/32819169"
 
@@ -31,7 +31,7 @@ Name: "chinese"; MessagesFile: "compiler:Languages\ChineseSimplified.isl"
 
 [Tasks]
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"
-Name: "autostart";   Description: "开机自动启动"
+Name: "autostart";   Description: "登录时自动启动"
 
 [Files]
 Source: "{#BuildDir}\{#MyAppExeName}"; DestDir: "{app}"; Flags: ignoreversion
@@ -45,5 +45,7 @@ Name: "{autodesktop}\{#MyAppName}";     Filename: "{app}\{#MyAppExeName}"; Tasks
 Filename: "{app}\{#MyAppExeName}"; Description: "{cm:LaunchProgram,{#MyAppName}}"; Flags: nowait postinstall skipifsilent
 
 [Registry]
-; 开机自启 — HKCU Run（无需管理员权限）
-Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueName: "{#MyAppName}"; ValueType: string; ValueData: "{app}\{#MyAppExeName}"; Tasks: autostart; Flags: uninsdeletevalue
+; 登录时自启 — HKCU Run（用户级，无需管理员，用户登录时触发）
+Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueName: "{#MyAppName}"; ValueType: string; ValueData: """{app}\{#MyAppExeName}"""; Tasks: autostart; Flags: uninsdeletevalue
+; 清除任务管理器「已禁用」标记，确保默认勾选的登录自启真实生效
+Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run"; ValueName: "{#MyAppName}"; ValueType: none; Tasks: autostart; Flags: deletevalue

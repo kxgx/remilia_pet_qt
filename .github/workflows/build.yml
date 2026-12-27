@@ -513,7 +513,22 @@ jobs:
           grep -q 'availableGeometryChanged' src/petwindow.cpp || { echo "FAIL: must track screen geometry changes in real time"; exit 1; }
           awk '/^void DesktopPet::setupTrayIcon/,/^}/' src/petwindow.cpp > /tmp/tray.txt
           grep -q '重置位置' /tmp/tray.txt || { echo "FAIL: tray menu must offer reset position"; exit 1; }
-          echo "OK: screen-relative position + real-time resolution tracking + tray reset"
+          grep -q 'm_trayOpacityMenu' /tmp/tray.txt || { echo "FAIL: tray menu must offer opacity fallback"; exit 1; }
+          grep -q 'resetOpacityAction' /tmp/tray.txt || { echo "FAIL: tray menu must offer reset opacity"; exit 1; }
+          grep -q 'percent <= 100; percent += 10' /tmp/tray.txt || { echo "FAIL: tray opacity presets must step by 10%"; exit 1; }
+          awk '/^void DesktopPet::setPetOpacity/,/^}/' src/petwindow.cpp | grep -q 'applyGlobalOpacity' || { echo "FAIL: setPetOpacity must apply global opacity"; exit 1; }
+          awk '/^void DesktopPet::setPetOpacity/,/^}/' src/petwindow.cpp | grep -q 'syncOpacity' || { echo "FAIL: setPetOpacity must sync the appearance window slider"; exit 1; }
+          grep -q 'QSignalBlocker blocker(m_opacitySlider)' src/petwindow.cpp || { echo "FAIL: appearance slider sync must block feedback signals"; exit 1; }
+          grep -q 'qApp->installEventFilter(this)' src/petwindow.cpp || { echo "FAIL: global opacity must apply to newly shown windows"; exit 1; }
+          grep -q 'm_trayAutoStartAction' /tmp/tray.txt || { echo "FAIL: tray menu must offer login autostart"; exit 1; }
+          grep -q 'CurrentVersion.*Run' src/petwindow.cpp || { echo "FAIL: login autostart must use HKCU Run"; exit 1; }
+          grep -q 'StartupApproved' src/petwindow.cpp || { echo "FAIL: Windows autostart must account for StartupApproved disable flag"; exit 1; }
+          grep -q 'Library/LaunchAgents' src/petwindow.cpp || { echo "FAIL: macOS login autostart must use LaunchAgent"; exit 1; }
+          grep -q 'RunAtLoad' src/petwindow.cpp || { echo "FAIL: macOS LaunchAgent must run at login"; exit 1; }
+          grep -q 'autostart/remilia-pet.desktop' src/petwindow.cpp || { echo "FAIL: Linux login autostart must use XDG autostart"; exit 1; }
+          grep -q 'Hidden=true' src/petwindow.cpp || { echo "FAIL: Linux autostart disable must override system entry"; exit 1; }
+          awk '/^void DesktopPet::contextMenuEvent/,/^}/' src/petwindow.cpp | grep -q 'autoStartAction' || { echo "FAIL: context menu must offer login autostart"; exit 1; }
+          echo "OK: screen-relative position + real-time resolution tracking + tray reset + global opacity fallback"
 
       # ============================================================
       # 十二、动态资源与键位显示
@@ -909,7 +924,7 @@ jobs:
           SYSTEMD
           cat > $DEB/DEBIAN/control << 'CONTROL'
           Package: remilia-pet
-          Version: 1.0.11
+          Version: 1.0.12
           Section: utils
           Priority: optional
           Architecture: amd64
@@ -942,7 +957,7 @@ jobs:
             esac
           fi
           if [ "$USE_XDG" = "1" ]; then
-            echo "   自启方式: XDG autostart (取消: sudo rm /etc/xdg/autostart/remilia-pet.desktop)"
+            echo "   自启方式: XDG autostart (应用内托盘/右键「登录时自启」可关闭)"
           elif command -v systemctl &>/dev/null && systemctl --user &>/dev/null 2>&1; then
             systemctl --global enable remilia-pet.service 2>/dev/null && \
               echo "   自启方式: systemd user service (取消: sudo systemctl --global disable remilia-pet.service)" || \
@@ -1097,7 +1112,7 @@ jobs:
           SYSTEMD
           cat > $DEB/DEBIAN/control << 'CONTROL'
           Package: remilia-pet
-          Version: 1.0.11
+          Version: 1.0.12
           Section: utils
           Priority: optional
           Architecture: arm64
@@ -1130,7 +1145,7 @@ jobs:
             esac
           fi
           if [ "$USE_XDG" = "1" ]; then
-            echo "   自启方式: XDG autostart (取消: sudo rm /etc/xdg/autostart/remilia-pet.desktop)"
+            echo "   自启方式: XDG autostart (应用内托盘/右键「登录时自启」可关闭)"
           elif command -v systemctl &>/dev/null && systemctl --user &>/dev/null 2>&1; then
             systemctl --global enable remilia-pet.service 2>/dev/null && \
               echo "   自启方式: systemd user service (取消: sudo systemctl --global disable remilia-pet.service)" || \
@@ -1298,7 +1313,7 @@ jobs:
             RemiliaPet_Qt6-*
             sums.txt
             changelog.txt
-          body_path: .github/release-notes/v1.0.11.md
+          body_path: .github/release-notes/v1.0.12.md
           draft: false
           prerelease: false
           make_latest: true
@@ -1336,7 +1351,7 @@ jobs:
             RemiliaPet_Qt6-win-x64-static.zip
             RemiliaPet_Qt6-windows-x64-static.exe
             RemiliaPet_Qt6-windows-x64-static-Setup.exe
-          body_path: .github/release-notes/v1.0.11.md
+          body_path: .github/release-notes/v1.0.12.md
           draft: false
           prerelease: false
           make_latest: false
