@@ -19,10 +19,13 @@ $ghRepo = 'kxgx/remilia_pet_qt'
 $giteeHeaders = @{ Authorization = "token $env:GITEE_TOKEN" }
 $ghHeaders = @{ Authorization = "token $env:GH_TOKEN"; 'User-Agent' = 'remilia-release-script' }
 
+# Gitee mirrors non-Linux assets only (Windows / macOS + checksums): the 1 GB
+# attachment quota and slow upload make mirroring Linux packages impractical.
+# Linux .deb/.rpm/.tar.gz remain on the GitHub Release.
 $files = @(Get-ChildItem -LiteralPath $AssetDir -File |
-    Where-Object { $_.Name -like 'RemiliaPet_Qt6-*' -or $_.Name -in @('sums.txt', 'changelog.txt') } |
+    Where-Object { (($_.Name -like 'RemiliaPet_Qt6-*') -and ($_.Name -notlike 'RemiliaPet_Qt6-linux-*')) -or $_.Name -in @('sums.txt', 'changelog.txt') } |
     Sort-Object Name)
-if ($files.Count -lt 10) { throw "Unexpectedly few Gitee assets: $($files.Count)" }
+if ($files.Count -lt 7) { throw "Unexpectedly few non-Linux Gitee assets: $($files.Count)" }
 $totalBytes = ($files | Measure-Object -Property Length -Sum).Sum
 if ($totalBytes -gt 1000MB) { throw "Gitee assets exceed safe quota: $([math]::Round($totalBytes / 1MB, 1)) MB" }
 Write-Host "Gitee assets: $($files.Count) files, $([math]::Round($totalBytes / 1MB, 1)) MB"
