@@ -29,6 +29,7 @@ class MusicWindow;
 class QFileSystemWatcher;
 class QMenu;
 class QScreen;
+class QEvent;
 
 class DesktopPet : public QLabel
 {
@@ -88,6 +89,7 @@ class DesktopPet : public QLabel
         return m_colorBrightness;
     }
     // 外观调节（实时生效；取值范围在实现内钳位）
+    // 透明度为全局透明度：作用于桌宠与全部功能侧窗（菜单/对话框除外）
     void setPetOpacity(int percent);
     void setGlobalColor(int hue, int saturation, int brightness);
     void updateSideWindowPositions();
@@ -109,6 +111,7 @@ class DesktopPet : public QLabel
     void wheelEvent(QWheelEvent *event) override;
     void contextMenuEvent(QContextMenuEvent *event) override;
     void closeEvent(QCloseEvent *event) override;
+    bool eventFilter(QObject *watched, QEvent *event) override;
 
     private slots:
     void checkIdle();
@@ -142,6 +145,10 @@ class DesktopPet : public QLabel
     void loadOverrides();
     void refreshOverrides();
     void setupTrayIcon();
+    // 全局透明度：托盘菜单与功能侧窗/菜单的兜底调节
+    void applyWindowOpacity(QWidget *window) const;
+    void applyGlobalOpacity();
+    void syncTrayOpacityActions();
 
     // Drawing feature steps
     void drawingStep2Idle();
@@ -176,7 +183,7 @@ class DesktopPet : public QLabel
     void reloadSounds();
     QString resolveSoundSource(const QString &fileName) const;
 
-    // 外观调节：桌宠透明度（20–100）+ 全局颜色（色相/饱和度/亮度，作用于所有宠物帧）
+    // 外观调节：全局透明度（20–100，作用于桌宠与全部功能侧窗）+ 全局颜色（作用于所有宠物帧）
     int m_petOpacity = 100;
     int m_colorHue = 0;
     int m_colorSaturation = 100;
@@ -191,6 +198,7 @@ class DesktopPet : public QLabel
     // Tray
     QSystemTrayIcon *m_trayIcon = nullptr;
     QMenu *m_trayMenu = nullptr;
+    QMenu *m_trayOpacityMenu = nullptr;
 
     // Stay on top
     bool m_stayOnTop = true;
@@ -198,6 +206,12 @@ class DesktopPet : public QLabel
     void toggleMouseTransparent();
     void applyMouseTransparent();
     void applyStayOnTop();
+    // 登录时自启（Windows：HKCU Run，用户级，无需管理员）
+    bool m_autoStart = false;
+    QAction *m_trayAutoStartAction = nullptr;
+    void refreshAutoStartState();
+    void applyAutoStart();
+    void toggleAutoStart();
     QAction *m_trayMouseAction = nullptr;
     QString m_fontFamily;
     int m_fontSize = -1;
