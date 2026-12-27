@@ -1,19 +1,19 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Download non-Linux GitHub Release assets through domestic GitHub proxies
-# (multi-level fallback), verify checksums from sums.txt, then let the
-# Gitee Go release@gitee plugin attach them to the Gitee Release.
+# Gitee Go (build@gcc, Ubuntu 24.04 plugin image) downloads non-Linux GitHub
+# Release assets through multi-level domestic proxies with speed/time limits,
+# verifies SHA256 from sums.txt, then release@gitee attaches them.
 TAG="${1:-v1.0.11}"
 REPO="kxgx/remilia_pet_qt"
 
 PROXIES=(
   "https://gh-proxy.com/https://github.com"
-  "https://ghfast.top/https://github.com"
-  "https://ghproxy.net/https://github.com"
-  "https://ghproxy.cc/https://github.com"
-  "https://github.moeyy.xyz/https://github.com"
   "https://github.com"
+  "https://ghproxy.net/https://github.com"
+  "https://ghfast.top/https://github.com"
+  "https://github.moeyy.xyz/https://github.com"
+  "https://ghproxy.cc/https://github.com"
 )
 
 ASSETS=(
@@ -33,57 +33,86 @@ if ! command -v curl >/dev/null 2>&1; then
   apt-get install -y -qq curl
 fi
 
-fetch_from_mirrors() {
+# Try every proxy (and a slower fallback pass) for one file; abort a proxy if
+# it is slower than 80 KB/s for 15s or takes longer than 5 minutes in fast pass.
+fetch_verified() {
   local file="$1"
-  local proxy url
-  for proxy in "${PROXIES[@]}"; do
-    url="${proxy}/${REPO}/releases/download/${TAG}/${file}"
-    echo "[gitee-go] download ${file} via ${proxy}"
-    if curl -fsSL --connect-timeout 20 --max-time 1200 --retry 2 --retry-delay 3 -o "${file}.part" "$url"; then
-      if [ -s "${file}.part" ]; then
-        mv "${file}.part" "$file"
-        return 0
+  local expected="$2"
+  local proxy pass args actual url
+  for attempt in 1 2; do
+    for pass in fast slow; do
+      if [ "$pass" = "fast" ]; then
+        args=(--max-time 300 --speed-limit 80000 --speed-time 15 --retry 1 --retry-delay 2)
+      else
+        args=(--max-time 1200 --retry 2 --retry-delay 3)
       fi
-    fi
-    echo "[gitee-go] fallback: ${proxy} failed for ${file}"
-    rm -f "${file}.part"
+      for proxy in "${PROXIES[@]}"; do
+        url="${proxy}/${REPO}/releases/download/${TAG}/${file}"
+        echo "[gitee-go] ${file} <- ${proxy} (${pass} pass #${attempt})"
+        if curl -fsSL --connect-timeout 15 "${args[@]}" -o "${file}.part" "$url"; then
+          if [ -s "${file}.part" ]; then
+            if [ -n "$expected" ]; then
+              actual="$(sha256sum "${file}.part" | awk '{ print $1 }')"
+              if [ "$actual" != "$expected" ]; then
+                echo "[gitee-go] checksum mismatch ${file} via ${proxy}"
+                rm -f "${file}.part"
+                continue
+              fi
+            fi
+            mv "${file}.part" "$file"
+            echo "[gitee-go] ok ${file}"
+            return 0
+          fi
+        fi
+        echo "[gitee-go] retry: ${proxy} failed/slow for ${file}"
+        rm -f "${file}.part"
+      done
+    done
   done
   return 1
 }
 
 echo "[gitee-go] tag=${TAG}"
-fetch_from_mirrors "sums.txt" || { echo "[error] sums.txt download failed"; exit 1; }
+fetch_verified "sums.txt" "" "sums.txt" || { echo "[error] sums.txt download failed"; exit 1; }
 grep -q "^Build: ${TAG}$" sums.txt || { echo "[error] sums.txt tag mismatch"; cat sums.txt; exit 1; }
-fetch_from_mirrors "changelog.txt" || { echo "[error] changelog.txt download failed"; exit 1; }
+fetch_verified "changelog.txt" "" "changelog.txt" || { echo "[error] changelog.txt download failed"; exit 1; }
 [ "$(wc -c < changelog.txt)" -gt 100 ] || { echo "[error] changelog.txt invalid"; exit 1; }
 
+rm -f .ok-* .fail-*
+running=0
 for f in "${ASSETS[@]}"; do
   case "$f" in
     sums.txt|changelog.txt) continue ;;
   esac
   expected="$(awk -v name="$f" '$2 == name { print $1; exit }' sums.txt)"
-  ok=0
-  for attempt in 1 2; do
-    if ! fetch_from_mirrors "$f"; then
-      break
+  (
+    if fetch_verified "$f" "$expected" "$f"; then
+      : > ".ok-${f}"
+    else
+      : > ".fail-${f}"
     fi
-    if [ -z "$expected" ]; then
-      ok=1
-      break
-    fi
-    actual="$(sha256sum "$f" | awk '{ print $1 }')"
-    if [ "$actual" = "$expected" ]; then
-      ok=1
-      break
-    fi
-    echo "[gitee-go] checksum mismatch for ${f}: ${actual} != ${expected}; trying mirrors again"
-    rm -f "$f"
-  done
-  if [ "$ok" != "1" ]; then
-    echo "[error] ${f} failed download/checksum"
-    exit 1
+  ) &
+  running=$((running + 1))
+  if [ "$running" -ge 4 ]; then
+    wait -n || true
+    running=$((running - 1))
   fi
 done
+wait || true
+
+fail=0
+for f in "${ASSETS[@]}"; do
+  case "$f" in
+    sums.txt|changelog.txt) continue ;;
+  esac
+  if [ -f ".ok-${f}" ]; then
+    continue
+  fi
+  echo "[error] ${f} failed download/checksum"
+  fail=1
+done
+rm -f .ok-* .fail-*
+[ "$fail" = "0" ] || exit 1
 
 if [ "$(head -c 2 RemiliaPet_Qt6-windows-x64-static.exe)" != "MZ" ]; then
   echo "[error] static exe is not a PE file"
