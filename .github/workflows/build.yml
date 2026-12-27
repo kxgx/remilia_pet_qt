@@ -479,11 +479,10 @@ jobs:
           fi
           echo "OK: minimal workflow permissions (default read)"
 
-      - name: 44. 检查静态/Gitee Windows job run 脚本内容全 ASCII
+      - name: 44. 检查静态 Windows job run 脚本内容全 ASCII
         run: |
           awk '/^  static:/,/^  release:/' /tmp/bld.yml > /tmp/nas1.txt
-          awk '/^  gitee:/,/^  windows-arm64:/' /tmp/bld.yml > /tmp/nas2.txt
-          if cat /tmp/nas1.txt /tmp/nas2.txt | grep -v 'name:' | grep -v '^ *#' | grep -qP '[\x{4e00}-\x{9fff}]'; then
+          if cat /tmp/nas1.txt | grep -v 'name:' | grep -v '^ *#' | grep -qP '[\x{4e00}-\x{9fff}]'; then
             echo "FAIL: Windows job run scripts must stay ASCII (PS 5.1 ANSI decoding breaks UTF-8 Chinese)"
             exit 1
           fi
@@ -911,7 +910,7 @@ jobs:
           SYSTEMD
           cat > $DEB/DEBIAN/control << 'CONTROL'
           Package: remilia-pet
-          Version: 1.0.11
+          Version: 1.1.2
           Section: utils
           Priority: optional
           Architecture: amd64
@@ -1099,7 +1098,7 @@ jobs:
           SYSTEMD
           cat > $DEB/DEBIAN/control << 'CONTROL'
           Package: remilia-pet
-          Version: 1.0.11
+          Version: 1.1.2
           Section: utils
           Priority: optional
           Architecture: arm64
@@ -1343,58 +1342,6 @@ jobs:
           prerelease: false
           make_latest: false
 
-  # ===================================================================
-  # Gitee Release (统一：动态 + 静态，单 job 无竞争)
-  # ===================================================================
-  gitee:
-    name: 发布到 Gitee
-    needs: [win-x64, mac-x64, mac-arm64, linux-x64, linux-arm64, static]
-    if: always() && startsWith(github.ref, 'refs/tags/v') && !contains(github.ref_name, '-') && github.repository == 'kxgx/remilia_pet_qt'
-    runs-on: windows-latest
-    permissions:
-      actions: read
-      contents: read
-    defaults:
-      run:
-        # Windows PowerShell 5.1 需要 Bypass 执行 *.ps1 步骤
-        shell: 'powershell -ExecutionPolicy Bypass -command ". ''{0}''"'
-    steps:
-      - uses: actions/checkout@v7
-      - name: 安全护栏（禁止 PR / 非 tag 触发在本 runner 执行）
-        run: |
-          # NOTE: script content must stay ASCII — Windows PowerShell 5.1 reads .ps1 as ANSI
-          if ("$env:GITHUB_EVENT_NAME" -eq 'pull_request') { throw "SECURITY: pull_request events are not allowed in the Gitee release job" }
-          if ("$env:GITHUB_REF" -notlike 'refs/tags/v*' -or "$env:GITHUB_REF" -like '*-*') { throw "SECURITY: only vX.Y.Z tag pushes are allowed in the Gitee release job" }
-      - uses: actions/download-artifact@v8
-        with:
-          pattern: RemiliaPet_Qt6-**
-          merge-multiple: true
-      - name: 解压静态版并重命名
-        run: |
-          Expand-Archive -Path RemiliaPet_Qt6-win-x64-static.zip -DestinationPath release/
-          $cn = Get-ChildItem release/*.exe | Where-Object { $_.Name -notlike '*Setup*' }
-          if ($cn) {
-            Rename-Item $cn.FullName "RemiliaPet_Qt6-windows-x64-static.exe"
-            Write-Host "Renamed $($cn.Name) -> RemiliaPet_Qt6-windows-x64-static.exe"
-          }
-          Get-ChildItem release/
-      - name: 准备 Gitee 资产
-        run: |
-          $stage = "gitee-assets"
-          if (Test-Path $stage) { Remove-Item -Recurse -Force $stage }
-          New-Item -ItemType Directory -Force -Path $stage | Out-Null
-          Get-ChildItem RemiliaPet_Qt6-* -Exclude *static* | Copy-Item -Destination $stage
-          Copy-Item RemiliaPet_Qt6-win-x64-static.zip $stage
-          Copy-Item release/*.exe $stage
-          Get-ChildItem $stage | Select-Object Name, Length
-      - name: 发布到 Gitee Release
-        env:
-          GITEE_TOKEN: ${{ secrets.GITEE_TOKEN }}
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          TAG: ${{ github.ref_name }}
-        run: |
-          & .\scripts\gitee-release.ps1 -Tag $env:TAG -AssetDir gitee-assets
-
   windows-arm64:
     name: Windows ARM64
     needs: [checks, deepsec]
@@ -1517,7 +1464,7 @@ jobs:
   # 供分支保护规则挂载，避免逐 job 罗列。
   # ===================================================================
   ci-passed:
-    name: 全平台编译检查与摘要
+    name: 全平台编译通过
     needs: [checks, deepsec, win-x64, mac-x64, mac-arm64, linux-x64, linux-arm64, windows-arm64, linux-distros, freebsd]
     if: always() && github.repository == 'kxgx/remilia_pet_qt'
     runs-on: ubuntu-latest
