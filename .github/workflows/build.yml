@@ -528,12 +528,19 @@ jobs:
           grep -q 'autostart/remilia-pet.desktop' src/petwindow.cpp || { echo "FAIL: Linux login autostart must use XDG autostart"; exit 1; }
           grep -q 'Hidden=true' src/petwindow.cpp || { echo "FAIL: Linux autostart disable must override system entry"; exit 1; }
           awk '/^void DesktopPet::contextMenuEvent/,/^}/' src/petwindow.cpp | grep -q 'autoStartAction' || { echo "FAIL: context menu must offer login autostart"; exit 1; }
-          echo "OK: screen-relative position + real-time resolution tracking + tray reset + global opacity fallback"
+          grep -q 'ColorMatrixEffect' src/petwindow.cpp || { echo "FAIL: global color must use a window color effect for side windows"; exit 1; }
+          grep -q 'applyGlobalColor' src/petwindow.cpp || { echo "FAIL: applyGlobalColor missing"; exit 1; }
+          grep -q 'm_petColorCheck' src/petwindow.cpp || { echo "FAIL: appearance window must offer color-include-pet toggle"; exit 1; }
+          grep -q 'setColorAffectsPet' src/petwindow.cpp || { echo "FAIL: setColorAffectsPet missing"; exit 1; }
+          awk '/^void DesktopPet::saveSettings/,/^}/' src/petwindow.cpp | grep -q 'appearance/colorPet' || { echo "FAIL: saveSettings must persist appearance/colorPet"; exit 1; }
+          awk '/^void DesktopPet::applyColorToWindow/,/^}/' src/petwindow.cpp | grep -q 'qobject_cast<QDialog' || { echo "FAIL: color effect must exclude dialogs"; exit 1; }
+          awk '/^void DesktopPet::manualPaintFrame/,/^}/' src/petwindow.cpp | grep -q 'm_colorAffectsPet' || { echo "FAIL: pet color adjustment must be gated by m_colorAffectsPet"; exit 1; }
+          echo "OK: screen-relative position + real-time resolution tracking + tray reset + global opacity/color fallback"
 
       # ============================================================
       # 十二、动态资源与键位显示
       # ============================================================
-      - name: 47. 检查动态资源数量与键位显示完整性
+      - name: 47. 检查动态资源数量与键位/音乐显示完整性
         run: |
           if grep -q 'bounded(1, 56)' src/petwindow.cpp || grep -q 'bounded(1, 16)' src/petwindow.cpp; then
             echo "FAIL: card/drawing counts must be dynamic via numberedResourceCount"
@@ -553,8 +560,20 @@ jobs:
             echo "FAIL: context menu must offer key display toggle + top mode toggle"
             exit 1
           fi
+          awk '/^void DesktopPet::saveSettings/,/^}/' src/petwindow.cpp | grep -q 'musicInfoPersistent' || { echo "FAIL: saveSettings must persist musicInfo/musicInfoPersistent"; exit 1; }
+          grep -q 'm_trayMusicAction' /tmp/tray.txt || { echo "FAIL: tray menu must offer independent music info toggle"; exit 1; }
+          grep -q 'm_trayMusicPersistentAction' /tmp/tray.txt || { echo "FAIL: tray menu must offer music persistent mode"; exit 1; }
+          grep -q 'musicAction' /tmp/cm.txt || { echo "FAIL: context menu must offer independent music info toggle"; exit 1; }
+          grep -q 'musicPersistAction' /tmp/cm.txt || { echo "FAIL: context menu must offer music persistent mode"; exit 1; }
+          if awk '/^void DesktopPet::applyKeyDisplay/,/^}/' src/petwindow.cpp | grep -qE 'startMediaInfo|stopMediaInfo'; then
+            echo "FAIL: applyKeyDisplay must not control music info (split required)"
+            exit 1
+          fi
+          awk '/^void DesktopPet::applyMusicInfo/,/^}/' src/petwindow.cpp | grep -q 'startMediaInfo' || { echo "FAIL: applyMusicInfo must start SMTC polling"; exit 1; }
+          awk '/^void DesktopPet::pollMediaInfo/,/^}/' src/petwindow.cpp | grep -q 'm_musicPauseTimer' || { echo "FAIL: music non-persistent mode must use pause timer"; exit 1; }
+          grep -q 'kMusicPauseHideMs' src/petwindow.cpp || { echo "FAIL: music pause hide timeout constant missing"; exit 1; }
           grep -q 'm_isFinishedReminding ? qMax(14, (int)(26 \* scale)) : qMax(12, (int)(22 \* scale))' src/petwindow.cpp || { echo "FAIL: TimerWindow scaling must refresh m_statusLabel with readable floor"; exit 1; }
-          echo "OK: dynamic resource counts + key display toggles + status label scaling"
+          echo "OK: dynamic resource counts + key/music toggles + music pause timer + status label scaling"
 
       # ============================================================
       # 十三、动态编译流程（PR 全平台编译保障）
@@ -924,7 +943,7 @@ jobs:
           SYSTEMD
           cat > $DEB/DEBIAN/control << 'CONTROL'
           Package: remilia-pet
-          Version: 1.0.12
+          Version: 1.0.13
           Section: utils
           Priority: optional
           Architecture: amd64
@@ -1112,7 +1131,7 @@ jobs:
           SYSTEMD
           cat > $DEB/DEBIAN/control << 'CONTROL'
           Package: remilia-pet
-          Version: 1.0.12
+          Version: 1.0.13
           Section: utils
           Priority: optional
           Architecture: arm64
@@ -1313,7 +1332,7 @@ jobs:
             RemiliaPet_Qt6-*
             sums.txt
             changelog.txt
-          body_path: .github/release-notes/v1.0.12.md
+          body_path: .github/release-notes/v1.0.13.md
           draft: false
           prerelease: false
           make_latest: true
@@ -1351,7 +1370,7 @@ jobs:
             RemiliaPet_Qt6-win-x64-static.zip
             RemiliaPet_Qt6-windows-x64-static.exe
             RemiliaPet_Qt6-windows-x64-static-Setup.exe
-          body_path: .github/release-notes/v1.0.12.md
+          body_path: .github/release-notes/v1.0.13.md
           draft: false
           prerelease: false
           make_latest: false
