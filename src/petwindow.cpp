@@ -28,7 +28,9 @@
 #include <QPixmap>
 #include <QStyle>
 #include <QPropertyAnimation>
+#include <QGraphicsEffect>
 #include <QGraphicsOpacityEffect>
+#include <QCheckBox>
 #include <QFileSystemWatcher>
 #include <QPainter>
 #include <QLineEdit>
@@ -60,6 +62,9 @@
 
 // 键位显示钩子回调的桌宠实例（构造函数中赋值，声明须在构造函数之前）
 static DesktopPet *s_keyPet = nullptr;
+
+// 非常驻音乐信息：暂停后保留展示 10 秒，超时隐藏；恢复播放时重新显示
+static constexpr int kMusicPauseHideMs = 10000;
 
 static QString screenKey(QScreen *screen)
 {
@@ -130,6 +135,47 @@ static void applyColorAdjustment(QImage &image, int hueDegrees, int saturationPe
         }
     }
 }
+
+// 作用于功能侧窗顶层的颜色矩阵效果：整窗（文字/边框/背景）统一调色。
+// 菜单/对话框不挂效果；桌宠不走此效果，由 manualPaintFrame 按 m_colorAffectsPet 单独处理。
+class ColorMatrixEffect : public QGraphicsEffect
+{
+    public:
+    ColorMatrixEffect(int hue, int saturation, int brightness)
+        : m_hue(hue), m_saturation(saturation), m_brightness(brightness)
+    {
+        setEnabled(true);
+    }
+
+    void setColor(int hue, int saturation, int brightness)
+    {
+        if (m_hue == hue && m_saturation == saturation && m_brightness == brightness)
+            return;
+        m_hue = hue;
+        m_saturation = saturation;
+        m_brightness = brightness;
+        update();
+    }
+
+    protected:
+    void draw(QPainter *painter) override
+    {
+        if (!source())
+            return;
+        QPoint offset;
+        const QPixmap pixmap = sourcePixmap(Qt::LogicalCoordinates, &offset, QGraphicsEffect::NoPad);
+        if (pixmap.isNull())
+            return;
+        QImage image = pixmap.toImage().convertToFormat(QImage::Format_ARGB32);
+        applyColorAdjustment(image, m_hue, m_saturation, m_brightness);
+        painter->drawImage(offset, image);
+    }
+
+    private:
+    int m_hue;
+    int m_saturation;
+    int m_brightness;
+};
 #include <QFileInfo>
 #ifdef Q_OS_WIN
 #include <windows.h>
@@ -912,7 +958,7 @@ class AppearanceWindow : public QWidget
     {
         m_scale = scale;
         int sw = qMax(260, (int)(340 * scale));
-        int sh = qMax(210, (int)(260 * scale));
+        int sh = qMax(240, (int)(290 * scale));
         QScreen *screen = QGuiApplication::screenAt(m_pet->geometry().center());
         if (!screen)
             screen = m_pet->screen();
@@ -920,7 +966,7 @@ class AppearanceWindow : public QWidget
         {
             const QRect avail = screen->availableGeometry();
             sw = qMin(sw, qMax(260, avail.width() - 20));
-            sh = qMin(sh, qMax(210, avail.height() - 20));
+            sh = qMin(sh, qMax(240, avail.height() - 20));
         }
         setFixedSize(sw, sh);
         const int pad = 6;
@@ -952,6 +998,7 @@ class AppearanceWindow : public QWidget
                                     "QSlider::handle:horizontal:hover{background:#FFA5B5;}";
         for (QSlider *slider : {m_opacitySlider, m_hueSlider, m_saturationSlider, m_brightnessSlider})
             slider->setStyleSheet(sliderStyle);
+        m_petColorCheck->setStyleSheet(QString("QCheckBox{color:#FF8DA1;font-weight:bold;font-size:%1px;background:transparent;}").arg(fs));
         positionNearPet();
     }
 
@@ -1016,6 +1063,11 @@ class AppearanceWindow : public QWidget
         m_brightnessValue->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
         m_mainLayout->addLayout(makeSliderRow(m_brightnessLabel, m_brightnessSlider, m_brightnessValue));
 
+        m_petColorCheck = new QCheckBox(QString::fromUtf8("\u989C\u8272\u8C03\u8282\u5305\u542B\u684C\u5BA0"), this);
+        m_petColorCheck->setCursor(Qt::PointingHandCursor);
+        m_petColorCheck->setChecked(m_pet->colorAffectsPet());
+        m_mainLayout->addWidget(m_petColorCheck);
+
         m_resetBtn = new QPushButton(QString::fromUtf8("\u6062\u590D\u9ED8\u8BA4"), this);
         m_resetBtn->setCursor(Qt::PointingHandCursor);
         m_mainLayout->addWidget(m_resetBtn, 0, Qt::AlignRight);
@@ -1041,13 +1093,19 @@ class AppearanceWindow : public QWidget
         connect(m_hueSlider, &QSlider::valueChanged, this, colorChanged);
         connect(m_saturationSlider, &QSlider::valueChanged, this, colorChanged);
         connect(m_brightnessSlider, &QSlider::valueChanged, this, colorChanged);
+        connect(m_petColorCheck, &QCheckBox::toggled, this, [this](bool on)
+                {
+            m_pet->setColorAffectsPet(on);
+            m_saveTimer->start(); });
         connect(m_resetBtn, &QPushButton::clicked, this, [this]()
                 {
             m_opacitySlider->setValue(100);
             m_hueSlider->setValue(0);
             m_saturationSlider->setValue(100);
             m_brightnessSlider->setValue(100);
+            m_petColorCheck->setChecked(false);
             m_pet->setPetOpacity(100);
+            m_pet->setColorAffectsPet(false);
             m_pet->setGlobalColor(0, 100, 100);
             updateValueLabels();
             m_saveTimer->start(); });
@@ -1145,6 +1203,7 @@ class AppearanceWindow : public QWidget
     QSlider *m_hueSlider = nullptr;
     QSlider *m_saturationSlider = nullptr;
     QSlider *m_brightnessSlider = nullptr;
+    QCheckBox *m_petColorCheck = nullptr;
     QTimer *m_saveTimer = nullptr;
 };
 
@@ -1281,6 +1340,7 @@ DesktopPet::DesktopPet(QWidget *parent) : QLabel(parent)
     m_colorHue = qBound(-180, readAppearanceInt("appearance/hue", 0), 180);
     m_colorSaturation = qBound(0, readAppearanceInt("appearance/saturation", 100), 200);
     m_colorBrightness = qBound(50, readAppearanceInt("appearance/brightness", 100), 150);
+    m_colorAffectsPet = QSettings().value("appearance/colorPet", false).toBool();
     qApp->installEventFilter(this);
     m_systemDefaultFont = QApplication::font();
     applyFontPreference();
@@ -1309,6 +1369,15 @@ DesktopPet::DesktopPet(QWidget *parent) : QLabel(parent)
     m_scaleSaveTimer->setInterval(500);
     connect(m_scaleSaveTimer, &QTimer::timeout, this, &DesktopPet::saveSettings);
 
+    m_musicPauseTimer = new QTimer(this);
+    m_musicPauseTimer->setSingleShot(true);
+    m_musicPauseTimer->setInterval(kMusicPauseHideMs);
+    connect(m_musicPauseTimer, &QTimer::timeout, this, [this]()
+            {
+        m_musicPauseExpired = true;
+        if (m_musicWindow)
+            m_musicWindow->hide(); });
+
     setState(Idle);
 
     connect(qApp, &QApplication::aboutToQuit, this, &DesktopPet::saveSettings);
@@ -1319,6 +1388,7 @@ DesktopPet::DesktopPet(QWidget *parent) : QLabel(parent)
 
     playSound("start.wav");
     applyGlobalOpacity();
+    applyGlobalColor();
     show();
 
     startScreenTracking();
@@ -1450,7 +1520,7 @@ void DesktopPet::manualPaintFrame(int)
     canvas.fill(Qt::transparent);
     QPainter p(&canvas);
     p.setRenderHint(QPainter::Antialiasing);
-    const bool adjustColor = (m_colorHue != 0 || m_colorSaturation != 100 || m_colorBrightness != 100);
+    const bool adjustColor = m_colorAffectsPet && (m_colorHue != 0 || m_colorSaturation != 100 || m_colorBrightness != 100);
     if (adjustColor)
     {
         QImage img = scaled.toImage().convertToFormat(QImage::Format_ARGB32);
@@ -1507,7 +1577,10 @@ bool DesktopPet::eventFilter(QObject *watched, QEvent *event)
         {
             const Qt::WindowType type = w->windowType();
             if (w->isWindow() && !qobject_cast<QMenu *>(w) && !qobject_cast<QDialog *>(w) && type != Qt::Popup && type != Qt::ToolTip)
+            {
                 applyWindowOpacity(w);
+                applyColorToWindow(w);
+            }
         }
     }
     return QLabel::eventFilter(watched, event);
@@ -1532,8 +1605,47 @@ void DesktopPet::setGlobalColor(int hue, int saturation, int brightness)
     m_colorHue = qBound(-180, hue, 180);
     m_colorSaturation = qBound(0, saturation, 200);
     m_colorBrightness = qBound(50, brightness, 150);
+    applyGlobalColor();
     if (m_movie)
         manualPaintFrame(m_movie->currentFrameNumber());
+}
+
+void DesktopPet::setColorAffectsPet(bool on)
+{
+    if (m_colorAffectsPet == on)
+        return;
+    m_colorAffectsPet = on;
+    if (m_movie)
+        manualPaintFrame(m_movie->currentFrameNumber());
+}
+
+// 全局颜色默认作用于全部功能侧窗（整窗颜色矩阵效果），不包含桌宠；
+// 桌宠仅在「颜色调节包含桌宠」开启时由 manualPaintFrame 调色。
+void DesktopPet::applyColorToWindow(QWidget *window)
+{
+    if (!window || !window->isWindow() || window == this)
+        return;
+    const Qt::WindowType type = window->windowType();
+    if (qobject_cast<QMenu *>(window) || qobject_cast<QDialog *>(window) || type == Qt::Popup || type == Qt::ToolTip)
+        return;
+    const bool identity = (m_colorHue == 0 && m_colorSaturation == 100 && m_colorBrightness == 100);
+    if (auto *effect = dynamic_cast<ColorMatrixEffect *>(window->graphicsEffect()))
+    {
+        if (identity)
+            window->setGraphicsEffect(nullptr);
+        else
+            effect->setColor(m_colorHue, m_colorSaturation, m_colorBrightness);
+        return;
+    }
+    if (identity || window->graphicsEffect())
+        return; // 恒等变换不挂效果；不覆盖其他顶层效果
+    window->setGraphicsEffect(new ColorMatrixEffect(m_colorHue, m_colorSaturation, m_colorBrightness));
+}
+
+void DesktopPet::applyGlobalColor()
+{
+    for (QWidget *w : QApplication::topLevelWidgets())
+        applyColorToWindow(w);
 }
 
 void DesktopPet::applyScale()
@@ -1938,6 +2050,15 @@ void DesktopPet::contextMenuEvent(QContextMenuEvent *)
     keyTopAction->setCheckable(true);
     keyTopAction->setChecked(m_keyDisplayOnTop);
     keyTopAction->setEnabled(m_keyDisplayEnabled);
+#ifdef Q_OS_WIN
+    QAction *musicAction = menu.addAction(QString::fromUtf8("\U0001F3B5 \u97F3\u4E50\u4FE1\u606F\u663E\u793A"));
+    musicAction->setCheckable(true);
+    musicAction->setChecked(m_musicInfoEnabled);
+    QAction *musicPersistAction = menu.addAction(QString::fromUtf8("\U0001F3B5 \u97F3\u4E50\u4FE1\u606F\u5E38\u9A7B"));
+    musicPersistAction->setCheckable(true);
+    musicPersistAction->setChecked(m_musicInfoPersistent);
+    musicPersistAction->setEnabled(m_musicInfoEnabled);
+#endif
     QAction *resetAction = menu.addAction(QString::fromUtf8("重置大小 (100%)"));
     menu.addSeparator();
     QAction *hideAction = menu.addAction(QString::fromUtf8("隐藏桌宠"));
@@ -1975,6 +2096,12 @@ void DesktopPet::contextMenuEvent(QContextMenuEvent *)
         toggleKeyDisplay();
     else if (chosen == keyTopAction)
         toggleKeyDisplayOnTop();
+#ifdef Q_OS_WIN
+    else if (chosen == musicAction)
+        toggleMusicInfo();
+    else if (chosen == musicPersistAction)
+        toggleMusicPersistent();
+#endif
     else if (chosen == resetAction)
         resetScale();
     else if (chosen == fontDefault)
@@ -2305,11 +2432,14 @@ void DesktopPet::saveSettings()
     s.setValue("appearance/hue", m_colorHue);
     s.setValue("appearance/saturation", m_colorSaturation);
     s.setValue("appearance/brightness", m_colorBrightness);
+    s.setValue("appearance/colorPet", m_colorAffectsPet);
     s.setValue("stayOnTop", m_stayOnTop);
     s.setValue("mouseTransparent", m_mouseTransparent);
     s.setValue("autoStart", m_autoStart);
     s.setValue("keyDisplay", m_keyDisplayEnabled);
     s.setValue("keyDisplayOnTop", m_keyDisplayOnTop);
+    s.setValue("musicInfo", m_musicInfoEnabled);
+    s.setValue("musicInfoPersistent", m_musicInfoPersistent);
     s.sync();
 }
 
@@ -2360,7 +2490,11 @@ void DesktopPet::loadSettings()
     // 6. Key display
     m_keyDisplayEnabled = s.value("keyDisplay", false).toBool();
     m_keyDisplayOnTop = s.value("keyDisplayOnTop", true).toBool();
+    // 音乐信息独立开关：旧版并入 keyDisplay，首次升级时继承旧开关状态
+    m_musicInfoEnabled = s.contains("musicInfo") ? s.value("musicInfo").toBool() : m_keyDisplayEnabled;
+    m_musicInfoPersistent = s.value("musicInfoPersistent", false).toBool();
     applyKeyDisplay();
+    applyMusicInfo();
 }
 
 // 监听所有屏幕的可用区域变化：分辨率/任务栏/缩放切换时实时按比例重算位置。
@@ -2537,8 +2671,8 @@ void DesktopPet::toggleKeyDisplayOnTop()
 }
 
 // 键位窗口置顶规则：全局置顶开启时所有窗口置顶（开关自然失效，无冲突）；
-// 全局置顶关闭时，置顶模式开关独立决定键位窗口是否仍保持置顶。
-// 手柄/音乐窗同属"键位显示"功能组，沿用同一置顶规则。
+// 全局置顶关闭时，置顶模式开关独立决定键位/手柄窗口是否仍保持置顶；
+// 音乐信息已独立成功能，仅跟随全局置顶（applyStayOnTop 负责）。
 void DesktopPet::applyKeyWindowTop()
 {
     auto applyTop = [this](QPointer<QWidget> &win)
@@ -2546,6 +2680,7 @@ void DesktopPet::applyKeyWindowTop()
         QWidget *w = win.data();
         if (!w)
             return;
+        const bool wasVisible = w->isVisible();
         Qt::WindowFlags wf = w->windowFlags();
         const bool onTop = m_stayOnTop || m_keyDisplayOnTop;
         if (onTop)
@@ -2553,13 +2688,12 @@ void DesktopPet::applyKeyWindowTop()
         else
             wf &= ~Qt::WindowStaysOnTopHint;
         w->setWindowFlags(wf);
-        if (w->isVisible())
+        if (wasVisible)
             w->show();
     };
     applyTop(m_keyWindow);
     applyTop(m_gamepadWindow);
     applyTop(m_gamepadKeyWindow);
-    applyTop(m_musicWindow);
 }
 
 void DesktopPet::applyKeyDisplay()
@@ -2568,9 +2702,8 @@ void DesktopPet::applyKeyDisplay()
     {
         startGlobalKeyHook();
 #ifdef Q_OS_WIN
-        // 实验性功能：手柄键位显示（30ms 轮询）+ 音乐信息显示（800ms 轮询）
+        // Windows 扩展功能：手柄键位显示（30ms 轮询）；音乐信息由 applyMusicInfo 独立控制
         initGamepad();
-        startMediaInfo();
         if (!m_gamepadPollTimer)
         {
             m_gamepadPollTimer = new QTimer(this);
@@ -2578,13 +2711,6 @@ void DesktopPet::applyKeyDisplay()
             connect(m_gamepadPollTimer, &QTimer::timeout, this, &DesktopPet::pollGamepadState);
         }
         m_gamepadPollTimer->start();
-        if (!m_musicPollTimer)
-        {
-            m_musicPollTimer = new QTimer(this);
-            m_musicPollTimer->setInterval(800);
-            connect(m_musicPollTimer, &QTimer::timeout, this, &DesktopPet::pollMediaInfo);
-        }
-        m_musicPollTimer->start();
         m_gamepadAnnounceChecked = false; // 重新开启：无手柄时允许再提示一次"手柄未连接"
 #endif
     }
@@ -2600,11 +2726,8 @@ void DesktopPet::applyKeyDisplay()
         }
 #ifdef Q_OS_WIN
         shutdownGamepad();
-        stopMediaInfo();
         if (m_gamepadPollTimer)
             m_gamepadPollTimer->stop();
-        if (m_musicPollTimer)
-            m_musicPollTimer->stop();
         if (m_gamepadWindow)
         {
             m_gamepadWindow->close();
@@ -2615,11 +2738,6 @@ void DesktopPet::applyKeyDisplay()
             m_gamepadKeyWindow->close();
             m_gamepadKeyWindow = nullptr;
         }
-        if (m_musicWindow)
-        {
-            m_musicWindow->close();
-            m_musicWindow = nullptr;
-        }
 #endif
     }
     if (m_trayKeyAction)
@@ -2629,6 +2747,71 @@ void DesktopPet::applyKeyDisplay()
         m_trayKeyTopAction->setChecked(m_keyDisplayOnTop);
         m_trayKeyTopAction->setEnabled(m_keyDisplayEnabled);
     }
+}
+
+// 音乐信息独立开关（仅 Windows）：启停 SMTC 轮询与音乐窗，不影响键盘/手柄
+void DesktopPet::applyMusicInfo()
+{
+#ifdef Q_OS_WIN
+    if (m_musicInfoEnabled)
+    {
+        if (m_musicPauseTimer)
+            m_musicPauseTimer->stop();
+        m_musicPauseExpired = false;
+        startMediaInfo();
+        if (!m_musicPollTimer)
+        {
+            m_musicPollTimer = new QTimer(this);
+            m_musicPollTimer->setInterval(800);
+            connect(m_musicPollTimer, &QTimer::timeout, this, &DesktopPet::pollMediaInfo);
+        }
+        m_musicPollTimer->start();
+    }
+    else
+    {
+        stopMediaInfo();
+        if (m_musicPollTimer)
+            m_musicPollTimer->stop();
+        if (m_musicPauseTimer)
+            m_musicPauseTimer->stop();
+        m_musicPauseExpired = false;
+        if (m_musicWindow)
+        {
+            m_musicWindow->close();
+            m_musicWindow = nullptr;
+        }
+    }
+#endif
+    if (m_trayMusicAction)
+        m_trayMusicAction->setChecked(m_musicInfoEnabled);
+    if (m_trayMusicPersistentAction)
+    {
+        m_trayMusicPersistentAction->setChecked(m_musicInfoPersistent);
+        m_trayMusicPersistentAction->setEnabled(m_musicInfoEnabled);
+    }
+}
+
+void DesktopPet::toggleMusicInfo()
+{
+    m_musicInfoEnabled = !m_musicInfoEnabled;
+    applyMusicInfo();
+    saveSettings();
+}
+
+void DesktopPet::toggleMusicPersistent()
+{
+    m_musicInfoPersistent = !m_musicInfoPersistent;
+    if (m_musicInfoPersistent)
+    {
+        if (m_musicPauseTimer)
+            m_musicPauseTimer->stop();
+        m_musicPauseExpired = false;
+    }
+    if (m_trayMusicPersistentAction)
+        m_trayMusicPersistentAction->setChecked(m_musicInfoPersistent);
+    if (m_musicInfoEnabled)
+        pollMediaInfo();
+    saveSettings();
 }
 
 // 手柄轮询（30ms）：有输入时驱动手柄图 + 文字气泡显示；断开事件显示"手柄未连接" 2 秒；
@@ -2660,22 +2843,45 @@ void DesktopPet::pollGamepadState()
     static_cast<GamepadKeyWindow *>(m_gamepadKeyWindow.data())->showState(st);
 }
 
-// 音乐信息轮询（800ms）：有媒体会话且标题非空时显示，否则隐藏
+// 音乐信息轮询（800ms）：
+// - 无媒体会话/标题为空：立即隐藏；
+// - 播放中或常驻模式：显示并清除暂停倒计时；
+// - 非常驻（默认）：暂停后保留展示 10 秒，超时隐藏；恢复播放即重新显示。
 void DesktopPet::pollMediaInfo()
 {
-    if (!m_keyDisplayEnabled)
+    if (!m_musicInfoEnabled)
         return;
     const MediaInfoSnapshot snap = mediaInfoSnapshot();
     if (!snap.hasSession || snap.title.trimmed().isEmpty())
     {
+        if (m_musicPauseTimer)
+            m_musicPauseTimer->stop();
+        m_musicPauseExpired = false;
         if (m_musicWindow)
             m_musicWindow->hide();
         return;
     }
     if (!m_musicWindow)
-        m_musicWindow = new MusicWindow(this, m_scale, m_stayOnTop || m_keyDisplayOnTop);
+        m_musicWindow = new MusicWindow(this, m_scale, m_stayOnTop);
     auto *w = static_cast<MusicWindow *>(m_musicWindow.data());
     w->updateInfo(snap);
+    if (snap.isPlaying || m_musicInfoPersistent)
+    {
+        if (m_musicPauseTimer)
+            m_musicPauseTimer->stop();
+        m_musicPauseExpired = false;
+    }
+    else
+    {
+        if (m_musicPauseExpired)
+        {
+            if (w->isVisible())
+                w->hide();
+            return;
+        }
+        if (m_musicPauseTimer && !m_musicPauseTimer->isActive())
+            m_musicPauseTimer->start();
+    }
     if (!w->isVisible())
     {
         w->show();
@@ -2737,6 +2943,17 @@ void DesktopPet::setupTrayIcon()
     m_trayKeyTopAction->setChecked(m_keyDisplayOnTop);
     m_trayKeyTopAction->setEnabled(m_keyDisplayEnabled);
     connect(m_trayKeyTopAction, &QAction::triggered, this, &DesktopPet::toggleKeyDisplayOnTop);
+#ifdef Q_OS_WIN
+    m_trayMusicAction = m_trayMenu->addAction(QString::fromUtf8("\U0001F3B5 \u97F3\u4E50\u4FE1\u606F\u663E\u793A"));
+    m_trayMusicAction->setCheckable(true);
+    m_trayMusicAction->setChecked(m_musicInfoEnabled);
+    connect(m_trayMusicAction, &QAction::triggered, this, &DesktopPet::toggleMusicInfo);
+    m_trayMusicPersistentAction = m_trayMenu->addAction(QString::fromUtf8("\U0001F3B5 \u97F3\u4E50\u4FE1\u606F\u5E38\u9A7B"));
+    m_trayMusicPersistentAction->setCheckable(true);
+    m_trayMusicPersistentAction->setChecked(m_musicInfoPersistent);
+    m_trayMusicPersistentAction->setEnabled(m_musicInfoEnabled);
+    connect(m_trayMusicPersistentAction, &QAction::triggered, this, &DesktopPet::toggleMusicPersistent);
+#endif
     m_trayMenu->addSeparator();
     QAction *appearanceAction = m_trayMenu->addAction(QString::fromUtf8("\U0001F3A8 \u5916\u89C2\u8C03\u8282"));
     connect(appearanceAction, &QAction::triggered, this, &DesktopPet::startAppearanceFeature);
@@ -3066,13 +3283,14 @@ void DesktopPet::applyStayOnTop()
     {
         if (w)
         {
+            const bool wasVisible = w->isVisible();
             Qt::WindowFlags wf = w->windowFlags();
             if (m_stayOnTop)
                 wf |= Qt::WindowStaysOnTopHint;
             else
                 wf &= ~Qt::WindowStaysOnTopHint;
             w->setWindowFlags(wf);
-            if (w->isVisible())
+            if (wasVisible)
                 w->show();
         }
     };
@@ -3083,5 +3301,6 @@ void DesktopPet::applyStayOnTop()
     updateWindowFlag(m_appearanceWindow);
     updateWindowFlag(m_authorWindow);
     updateWindowFlag(m_resourceWindow);
-    applyKeyWindowTop(); // 键位窗口按「置顶模式」规则跟随
+    updateWindowFlag(m_musicWindow); // 音乐窗独立成功能，仅跟随全局置顶
+    applyKeyWindowTop();             // 键位窗口按「置顶模式」规则跟随
 }

@@ -88,10 +88,16 @@ class DesktopPet : public QLabel
     {
         return m_colorBrightness;
     }
+    bool colorAffectsPet() const
+    {
+        return m_colorAffectsPet;
+    }
     // 外观调节（实时生效；取值范围在实现内钳位）
     // 透明度为全局透明度：作用于桌宠与全部功能侧窗（菜单/对话框除外）
     void setPetOpacity(int percent);
     void setGlobalColor(int hue, int saturation, int brightness);
+    // 颜色调节默认作用于功能侧窗；开启后额外作用于桌宠
+    void setColorAffectsPet(bool on);
     void updateSideWindowPositions();
 
     // Re-apply resource overrides after files changed in the in-app file manager
@@ -149,6 +155,9 @@ class DesktopPet : public QLabel
     void applyWindowOpacity(QWidget *window) const;
     void applyGlobalOpacity();
     void syncTrayOpacityActions();
+    // 全局颜色：默认作用于功能侧窗；桌宠由 m_colorAffectsPet 单独控制
+    void applyColorToWindow(QWidget *window);
+    void applyGlobalColor();
 
     // Drawing feature steps
     void drawingStep2Idle();
@@ -188,6 +197,7 @@ class DesktopPet : public QLabel
     int m_colorHue = 0;
     int m_colorSaturation = 100;
     int m_colorBrightness = 100;
+    bool m_colorAffectsPet = false; // 默认不包含桌宠；可在外观侧窗勾选
 
     // Idle timer
     QTimer *m_idleTimer = nullptr;
@@ -252,13 +262,22 @@ class DesktopPet : public QLabel
     void applyKeyWindowTop();
     void startGlobalKeyHook();
 
-    // 实验性功能（仅 Windows）：手柄键位显示 + 音乐信息显示，合入"⌨ 键位显示"开关
+    // Windows 扩展功能：手柄键位显示跟随「键位显示」；音乐信息显示为独立开关
     QPointer<QWidget> m_gamepadWindow;    // 手柄图
     QPointer<QWidget> m_gamepadKeyWindow; // 手柄按键文字气泡（独立窗口）
     QPointer<QWidget> m_musicWindow;
     QTimer *m_gamepadPollTimer = nullptr;  // 手柄轮询 30ms（XInput/DI 均轻量）
     QTimer *m_musicPollTimer = nullptr;    // SMTC 音乐信息轮询 800ms
     bool m_gamepadAnnounceChecked = false; // 开启后无手柄时是否已提示过"手柄未连接"
+    bool m_musicInfoEnabled = false;       // 音乐信息显示独立开关
+    bool m_musicInfoPersistent = false;    // true=常驻（暂停也显示）；false=非常驻（暂停超时隐藏）
+    QAction *m_trayMusicAction = nullptr;
+    QAction *m_trayMusicPersistentAction = nullptr;
+    QTimer *m_musicPauseTimer = nullptr; // 非常驻：暂停后的隐藏倒计时
+    bool m_musicPauseExpired = false;
+    void toggleMusicInfo();
+    void toggleMusicPersistent();
+    void applyMusicInfo();
 
     // 相对位置：按屏幕可用区域的比例保存/恢复，分辨率变化时实时重算保持相对位置不变
     double m_rightRatio = -1.0;
