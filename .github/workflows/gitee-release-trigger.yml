@@ -114,6 +114,18 @@ jobs:
             echo "$releases" | jq '.' || echo "$releases"
             exit 1
           fi
+          gitee_delete() {
+            local url="$1" attempt code
+            for attempt in 1 2 3 4 5; do
+              code="$(curl -sS -o /dev/null -w '%{http_code}' -X DELETE "$url" || true)"
+              case "$code" in
+                200|204|404) return 0 ;;
+              esac
+              echo "  DELETE 返回 HTTP ${code}，第 ${attempt}/5 次重试..."
+              sleep 3
+            done
+            return 1
+          }
           echo "Gitee 现有 Release：$(echo "$releases" | jq -r '[.[] | "\(.tag_name)(id=\(.id))"] | join(", ")')"
           while IFS=$'\t' read -r rel_id rel_tag; do
             [ -z "$rel_id" ] && continue
@@ -123,12 +135,13 @@ jobs:
             fi
             echo "删除旧 Gitee Release：${rel_tag}（id=${rel_id}）"
             # 先删附件再删 Release，确保 1GB 配额真正释放
-            attachments="$(curl -fsS --retry 3 --retry-delay 2 "${api}/releases/${rel_id}/attach_files?access_token=${GITEE_TOKEN}&page=1&per_page=100")"
+            attachments="$(curl -fsS --retry 5 --retry-all-errors --retry-delay 3 "${api}/releases/${rel_id}/attach_files?access_token=${GITEE_TOKEN}&page=1&per_page=100")"
             while IFS=$'\t' read -r aid; do
               [ -z "$aid" ] && continue
-              curl -fsS -X DELETE "${api}/releases/${rel_id}/attach_files/${aid}?access_token=${GITEE_TOKEN}" >/dev/null
+              gitee_delete "${api}/releases/${rel_id}/attach_files/${aid}?access_token=${GITEE_TOKEN}" || echo "::warning::附件 ${aid} 删除重试耗尽，继续尝试删除 Release"
+              sleep 1
             done < <(echo "$attachments" | jq -r '.[]?.id // empty')
-            curl -fsS -X DELETE "${api}/releases/${rel_id}?access_token=${GITEE_TOKEN}" >/dev/null
+            gitee_delete "${api}/releases/${rel_id}?access_token=${GITEE_TOKEN}" || { echo "::error::旧 Gitee Release ${rel_tag} 删除失败"; exit 1; }
           done < <(echo "$releases" | jq -r '.[] | "\(.id)\t\(.tag_name)"')
           # 等待配额回收生效
           sleep 3
