@@ -64,6 +64,7 @@ set(SOURCES
     src/gamepadwindow.h
     src/musicwindow.cpp
     src/musicwindow.h
+    src/windowbounds.h
     src/gamepad.h
     src/mediainfo.h
     src/keyhook.h

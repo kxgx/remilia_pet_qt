@@ -11,6 +11,7 @@
 #include <QSystemTrayIcon>
 #include <QMap>
 #include <QPoint>
+#include <QRect>
 #include <QSize>
 #include <QPointer>
 
@@ -143,6 +144,7 @@ class DesktopPet : public QLabel
     void startDrawingFeature();
     void startVolumeFeature();
     void startAppearanceFeature();
+    void startAppearanceFeatureAt(const QRect &trayAnchor);
     void startAuthorFeature();
     void startResourceFeature();
     void toggleStayOnTop();

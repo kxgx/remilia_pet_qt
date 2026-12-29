@@ -3,10 +3,12 @@
 // 扫描（loadOverrides）、文件监听（QFileSystemWatcher）与即时重载（applyResourceChanges）。
 // macOS ARM64 由 Intel runner 交叉编译（Qt universal2 + CMAKE_OSX_ARCHITECTURES=arm64，见 build.yml）。
 #include "petwindow.h"
+#include "windowbounds.h"
 
 #include <QApplication>
 #include <QMenu>
 #include <QAction>
+#include <QCursor>
 #include <QMouseEvent>
 #include <QWheelEvent>
 #include <QContextMenuEvent>
@@ -353,19 +355,17 @@ class DrawEffectWindow : public QWidget
         QSize native = m_movie->frameRect().size();
         if (native.isValid() && native.width() > 0)
         {
-            int sw = qMax(20, (int)(native.width() * scale));
-            int maxW = m_pet->width() - 12;
-            if (sw > maxW)
-                sw = maxW;
-            int sh = qMax(20, (int)(sw * native.height() / native.width()));
-            int pad = 6;
+            const int pad = 6;
+            const int desiredW = qMin(qMax(20, (int)(native.width() * scale)), qMax(20, m_pet->width() - 12));
+            const QSize imgSize = WindowBounds::fitAspect(native, desiredW, WindowBounds::imageBox(WindowBounds::availableFor(m_pet->geometry(), m_pet), pad));
+            const int sw = imgSize.width(), sh = imgSize.height();
             setFixedSize(sw + pad * 2, sh + pad * 2);
             m_label->setGeometry(pad, pad, sw, sh);
             m_movie->setScaledSize(QSize(sw, sh));
             // Record width ratio to the pet window; later updates follow the pet,
             // not the wheel's m_scale directly.
             if (m_pet->width() > 12)
-                m_sizeRatio = (float)sw / (float)m_pet->width();
+                m_sizeRatio = (float)desiredW / (float)m_pet->width();
         }
         m_label->setMovie(m_movie);
         m_totalFrames = m_movie->frameCount();
@@ -386,12 +386,10 @@ class DrawEffectWindow : public QWidget
         if (native.isValid() && native.width() > 0)
         {
             // 与桌宠窗口等比联动：宽度 = 宠物窗口宽 × 创建时比值，而非 draw.gif × scale
-            int sw = qMax(20, (int)(m_pet->width() * m_sizeRatio));
-            int maxW = m_pet->width() - 12;
-            if (sw > maxW)
-                sw = maxW;
-            int sh = qMax(20, (int)(sw * native.height() / native.width()));
-            int pad = 6;
+            const int pad = 6;
+            const int desiredW = qMin(qMax(20, (int)(m_pet->width() * m_sizeRatio)), qMax(20, m_pet->width() - 12));
+            const QSize imgSize = WindowBounds::fitAspect(native, desiredW, WindowBounds::imageBox(WindowBounds::availableFor(m_pet->geometry(), m_pet), pad));
+            const int sw = imgSize.width(), sh = imgSize.height();
             setFixedSize(sw + pad * 2, sh + pad * 2);
             m_label->setGeometry(pad, pad, sw, sh);
             if (m_movie && m_movie->state() == QMovie::Running)
@@ -492,7 +490,8 @@ class DrawEffectWindow : public QWidget
         if (m_pet)
         {
             QRect pr = m_pet->geometry();
-            move(pr.x() + pr.width() + 10, pr.y() + (pr.height() - height()) / 2);
+            const QRect avail = WindowBounds::availableFor(pr, m_pet);
+            move(WindowBounds::beside(size(), pr, avail));
         }
     }
 
@@ -549,12 +548,10 @@ class DrawingEffectWindow : public QWidget
         QSize native = pix.size();
         if (native.width() > 0)
         {
-            int sw = qMax(20, (int)(native.width() * 1.4 * m_scale));
-            int maxW = m_pet->width() - 12;
-            if (sw > maxW)
-                sw = maxW;
-            int sh = qMax(20, (int)(sw * native.height() / native.width()));
-            int pad = 6;
+            const int pad = 6;
+            const int desiredW = qMin(qMax(20, (int)(native.width() * 1.4 * m_scale)), qMax(20, m_pet->width() - 12));
+            const QSize imgSize = WindowBounds::fitAspect(native, desiredW, WindowBounds::imageBox(WindowBounds::availableFor(m_pet->geometry(), m_pet), pad));
+            const int sw = imgSize.width(), sh = imgSize.height();
             setFixedSize(sw + pad * 2, sh + pad * 2);
             m_label->setGeometry(pad, pad, sw, sh);
             m_label->setPixmap(pix.scaled(sw, sh, Qt::KeepAspectRatio, Qt::SmoothTransformation));
@@ -580,12 +577,10 @@ class DrawingEffectWindow : public QWidget
                 QSize native = pix.size();
                 if (native.width() > 0)
                 {
-                    int sw = qMax(20, (int)(native.width() * 1.4 * m_scale));
-                    int maxW = m_pet->width() - 12;
-                    if (sw > maxW)
-                        sw = maxW;
-                    int sh = qMax(20, (int)(sw * native.height() / native.width()));
-                    int pad = 6;
+                    const int pad = 6;
+                    const int desiredW = qMin(qMax(20, (int)(native.width() * 1.4 * m_scale)), qMax(20, m_pet->width() - 12));
+                    const QSize imgSize = WindowBounds::fitAspect(native, desiredW, WindowBounds::imageBox(WindowBounds::availableFor(m_pet->geometry(), m_pet), pad));
+                    const int sw = imgSize.width(), sh = imgSize.height();
                     setFixedSize(sw + pad * 2, sh + pad * 2);
                     m_label->setGeometry(pad, pad, sw, sh);
                     m_label->setPixmap(pix.scaled(sw, sh, Qt::KeepAspectRatio, Qt::SmoothTransformation));
@@ -628,7 +623,8 @@ class DrawingEffectWindow : public QWidget
         if (m_pet)
         {
             QRect pr = m_pet->geometry();
-            move(pr.x() + pr.width() + 10, pr.y() + (pr.height() - height()) / 2);
+            const QRect avail = WindowBounds::availableFor(pr, m_pet);
+            move(WindowBounds::beside(size(), pr, avail));
         }
     }
 
@@ -667,9 +663,16 @@ class TimerWindow : public QWidget
 
     void updateScaleAndPosition(float scale)
     {
+        const QRect avail = WindowBounds::availableFor(m_pet->geometry(), m_pet);
+        scale = WindowBounds::fitScale(scale, 350.0f, 190.0f, avail);
         m_scale = scale;
         int sw = qMax(250, (int)(350 * scale));
         int sh = qMax(140, (int)(190 * scale));
+        if (avail.isValid())
+        {
+            sw = qMin(sw, qMax(1, avail.width() - 32));
+            sh = qMin(sh, qMax(1, avail.height() - 32));
+        }
         setFixedSize(sw, sh);
         int pad = 12;
         int mlr = qMax(8, (int)(12 * scale)), mtb = qMax(6, (int)(9 * scale));
@@ -815,7 +818,8 @@ class TimerWindow : public QWidget
         if (m_pet)
         {
             QRect pr = m_pet->geometry();
-            move(pr.x() + pr.width() + 10, pr.y() + (pr.height() - height()) / 2);
+            const QRect avail = WindowBounds::availableFor(pr, m_pet);
+            move(WindowBounds::beside(size(), pr, avail));
         }
     }
 
@@ -862,9 +866,16 @@ class VolumeSliderWindow : public QWidget
 
     void updateScaleAndPosition(float scale)
     {
+        const QRect avail = WindowBounds::availableFor(m_pet->geometry(), m_pet);
+        scale = WindowBounds::fitScale(scale, 70.0f, 180.0f, avail);
         m_scale = scale;
         int sw = qMax(50, (int)(70 * scale));
         int sh = qMax(120, (int)(180 * scale));
+        if (avail.isValid())
+        {
+            sw = qMin(sw, qMax(1, avail.width() - 32));
+            sh = qMin(sh, qMax(1, avail.height() - 32));
+        }
         setFixedSize(sw, sh);
         int pad = 6;
         int mlr = qMax(4, (int)(6 * scale)), mtb = qMax(4, (int)(6 * scale));
@@ -920,7 +931,8 @@ class VolumeSliderWindow : public QWidget
         if (m_pet)
         {
             QRect pr = m_pet->geometry();
-            move(pr.x() + pr.width() + 10, pr.y() + (pr.height() - height()) / 2);
+            const QRect avail = WindowBounds::availableFor(pr, m_pet);
+            move(WindowBounds::beside(size(), pr, avail));
         }
     }
 
@@ -946,8 +958,9 @@ class VolumeSliderWindow : public QWidget
 class AppearanceWindow : public QWidget
 {
     public:
-    AppearanceWindow(DesktopPet *pet, float scale)
-        : QWidget(nullptr, Qt::FramelessWindowHint | Qt::WindowStaysOnTopHint | Qt::Tool), m_pet(pet), m_scale(scale)
+    AppearanceWindow(DesktopPet *pet, float scale, const QRect &trayAnchor = QRect(), bool trayFallback = false)
+        : QWidget(nullptr, Qt::FramelessWindowHint | Qt::WindowStaysOnTopHint | Qt::Tool), m_pet(pet), m_scale(scale),
+          m_trayAnchor(trayAnchor), m_trayFallback(trayFallback)
     {
         setAttribute(Qt::WA_TranslucentBackground);
         setAttribute(Qt::WA_DeleteOnClose);
@@ -955,17 +968,21 @@ class AppearanceWindow : public QWidget
         updateScaleAndPosition(scale);
     }
 
+    bool isTrayFallback() const
+    {
+        return m_trayFallback;
+    }
+
     void updateScaleAndPosition(float scale)
     {
+        QScreen *screen = targetScreen();
+        const QRect avail = screen ? screen->availableGeometry() : QRect();
+        scale = WindowBounds::fitScale(scale, 340.0f, 290.0f, avail, 16);
         m_scale = scale;
         int sw = qMax(260, (int)(340 * scale));
         int sh = qMax(240, (int)(290 * scale));
-        QScreen *screen = QGuiApplication::screenAt(m_pet->geometry().center());
-        if (!screen)
-            screen = m_pet->screen();
         if (screen)
         {
-            const QRect avail = screen->availableGeometry();
             sw = qMin(sw, qMax(260, avail.width() - 20));
             sh = qMin(sh, qMax(240, avail.height() - 20));
         }
@@ -1000,7 +1017,7 @@ class AppearanceWindow : public QWidget
         for (QSlider *slider : {m_opacitySlider, m_hueSlider, m_saturationSlider, m_brightnessSlider})
             slider->setStyleSheet(sliderStyle);
         m_petColorCheck->setStyleSheet(QString("QCheckBox{color:#FF8DA1;font-weight:bold;font-size:%1px;background:transparent;}").arg(fs));
-        positionNearPet();
+        positionForMode();
     }
 
     // 托盘/其他入口修改透明度时同步本窗滑块与数值，避免两边状态不一致。
@@ -1150,6 +1167,63 @@ class AppearanceWindow : public QWidget
         QWidget::closeEvent(event);
     }
 
+    void positionForMode()
+    {
+        if (m_trayFallback && m_trayAnchor.isValid())
+            positionNearAnchor();
+        else
+            positionNearPet();
+    }
+
+    // 托盘兜底窗口优先使用托盘菜单所在屏幕；菜单找不到屏幕时回退桌宠屏/主屏。
+    QScreen *targetScreen() const
+    {
+        if (m_trayFallback && m_trayAnchor.isValid())
+        {
+            if (QScreen *sc = QGuiApplication::screenAt(m_trayAnchor.center()))
+                return sc;
+        }
+        if (m_pet)
+        {
+            if (QScreen *sc = QGuiApplication::screenAt(m_pet->geometry().center()))
+                return sc;
+            if (QScreen *sc = m_pet->screen())
+                return sc;
+        }
+        return QGuiApplication::primaryScreen();
+    }
+
+    // 托盘兜底入口：贴靠托盘菜单（不可用时为光标点），优先放菜单左侧，
+    // 放不下则依次试右侧、上方、下方，最后钳位到锚点所在屏幕的可用区。
+    void positionNearAnchor()
+    {
+        QScreen *sc = targetScreen();
+        const int gap = 8;
+        const int w = width(), h = height();
+        int x = m_trayAnchor.left() - w - gap;
+        int y = m_trayAnchor.top() + (m_trayAnchor.height() - h) / 2;
+        if (sc)
+        {
+            const QRect avail = sc->availableGeometry();
+            const int rightEdge = avail.x() + avail.width();
+            const int bottomEdge = avail.y() + avail.height();
+            if (x < avail.x())
+            {
+                x = m_trayAnchor.x() + m_trayAnchor.width() + gap;
+                if (x + w > rightEdge)
+                {
+                    x = m_trayAnchor.center().x() - w / 2;
+                    y = m_trayAnchor.y() - h - gap;
+                    if (y < avail.y())
+                        y = m_trayAnchor.y() + m_trayAnchor.height() + gap;
+                }
+            }
+            x = qBound(avail.x(), x, qMax(avail.x(), rightEdge - w));
+            y = qBound(avail.y(), y, qMax(avail.y(), bottomEdge - h));
+        }
+        move(x, y);
+    }
+
     void positionNearPet()
     {
         if (!m_pet)
@@ -1185,6 +1259,8 @@ class AppearanceWindow : public QWidget
 
     DesktopPet *m_pet;
     float m_scale;
+    QRect m_trayAnchor;
+    bool m_trayFallback = false;
     QVBoxLayout *m_mainLayout = nullptr;
     QList<QHBoxLayout *> m_sliderRows;
     QList<QLabel *> m_rowLabels;
@@ -1241,9 +1317,16 @@ class AuthorWindow : public QWidget
 
     void updateScaleAndPosition(float scale)
     {
+        const QRect avail = WindowBounds::availableFor(m_pet->geometry(), m_pet);
+        scale = WindowBounds::fitScale(scale, 280.0f, 200.0f, avail);
         m_scale = scale;
         int sw = qMax(200, (int)(280 * scale));
         int sh = qMax(150, (int)(200 * scale));
+        if (avail.isValid())
+        {
+            sw = qMin(sw, qMax(1, avail.width() - 32));
+            sh = qMin(sh, qMax(1, avail.height() - 32));
+        }
         setFixedSize(sw, sh);
         int pad = 6;
         int mlr = qMax(8, (int)(12 * scale)), mtb = qMax(6, (int)(9 * scale));
@@ -1287,7 +1370,8 @@ class AuthorWindow : public QWidget
         if (m_pet)
         {
             QRect pr = m_pet->geometry();
-            move(pr.x() + pr.width() + 10, pr.y() + (pr.height() - height()) / 2);
+            const QRect avail = WindowBounds::availableFor(pr, m_pet);
+            move(WindowBounds::beside(size(), pr, avail));
         }
     }
 
@@ -1551,8 +1635,19 @@ void DesktopPet::setPetOpacity(int percent)
 
 void DesktopPet::applyWindowOpacity(QWidget *window) const
 {
-    if (window)
-        window->setWindowOpacity(m_petOpacity / 100.0);
+    if (!window)
+        return;
+    // 从托盘菜单打开的外观调节窗承担低透明度兜底：该次打开期间恒为不透明，
+    // 避免全局透明度过低时找不到调节入口；右键入口仍按全局透明度显示。
+    if (auto *aw = dynamic_cast<AppearanceWindow *>(window))
+    {
+        if (aw->isTrayFallback())
+        {
+            window->setWindowOpacity(1.0);
+            return;
+        }
+    }
+    window->setWindowOpacity(m_petOpacity / 100.0);
 }
 
 // 全局透明度：所有顶层功能窗口统一 setWindowOpacity（含子控件/文字/边框）。
@@ -2327,6 +2422,16 @@ void DesktopPet::startAppearanceFeature()
     m_appearanceWindow->show();
 }
 
+void DesktopPet::startAppearanceFeatureAt(const QRect &trayAnchor)
+{
+    if (m_isDrawingCard)
+        return;
+    closeOtherSideWindows();
+    m_idleCounter = 0;
+    m_appearanceWindow = new AppearanceWindow(this, m_scale, trayAnchor, true);
+    m_appearanceWindow->show();
+}
+
 void DesktopPet::startAuthorFeature()
 {
     if (m_isDrawingCard)
@@ -2946,7 +3051,21 @@ void DesktopPet::setupTrayIcon()
 
     QMenu *trayLookMenu = m_trayMenu->addMenu(QString::fromUtf8("\u5916\u89C2\u4E0E\u5185\u5BB9"));
     QAction *appearanceAction = trayLookMenu->addAction(QString::fromUtf8("\U0001F3A8 \u5916\u89C2\u8C03\u8282"));
-    connect(appearanceAction, &QAction::triggered, this, &DesktopPet::startAppearanceFeature);
+    connect(appearanceAction, &QAction::triggered, this, [this, trayLookMenu]()
+            {
+        // 托盘菜单入口：以当前可见的二级/一级托盘菜单矩形为锚点；
+        // 原生菜单拿不到几何时退回点击时的光标点，保证窗口出现在托盘菜单位置附近。
+        QRect anchor;
+        if (trayLookMenu && trayLookMenu->isVisible())
+            anchor = trayLookMenu->geometry();
+        else if (m_trayMenu && m_trayMenu->isVisible())
+            anchor = m_trayMenu->geometry();
+        if (!anchor.isValid())
+        {
+            const QRect iconRect = m_trayIcon ? m_trayIcon->geometry() : QRect();
+            anchor = iconRect.isValid() ? iconRect : QRect(QCursor::pos(), QSize(1, 1));
+        }
+        startAppearanceFeatureAt(anchor); });
     // 托盘兜底：全局透明度可通过托盘菜单直接调节；即使外观侧窗本身已淡出仍可操作。
     // 百分比为 10% 步进，勾选当前值；「重置透明度」只恢复透明度（100%），不改颜色。
     m_trayOpacityMenu = trayLookMenu->addMenu(QString::fromUtf8("\u900F\u660E\u5EA6"));

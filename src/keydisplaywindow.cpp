@@ -1,6 +1,7 @@
 // keydisplaywindow.cpp — 键盘键位显示窗口实现
 #include "keydisplaywindow.h"
 #include "petwindow.h"
+#include "windowbounds.h"
 #include "inappfiledialog.h" // PINK
 
 #include <QPainter>
@@ -61,11 +62,9 @@ void KeyDisplayWindow::relayoutLabel()
     int availW = 0;
     if (m_pet)
     {
-        QScreen *sc = m_pet->screen();
-        if (!sc)
-            sc = QGuiApplication::primaryScreen();
-        if (sc)
-            availW = sc->availableGeometry().width() - 48;
+        const QRect avail = WindowBounds::availableFor(m_pet->geometry(), m_pet);
+        if (avail.isValid())
+            availW = avail.width() - 48;
     }
     const int maxW = qMax(minW, availW > 0 ? availW : static_cast<int>(600 * m_scale));
     const int labelW = qBound(minW, fm.horizontalAdvance(m_text) + 20, maxW);
@@ -81,7 +80,8 @@ void KeyDisplayWindow::positionNearPet()
     if (!m_pet)
         return;
     QRect pr = m_pet->geometry();
-    move(pr.x() + (pr.width() - width()) / 2, pr.y() - height() - 10);
+    const QRect avail = WindowBounds::availableFor(pr, m_pet);
+    move(WindowBounds::centeredAbove(size(), pr, avail));
 }
 
 void KeyDisplayWindow::paintEvent(QPaintEvent *)

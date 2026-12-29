@@ -38,6 +38,7 @@ class MusicWindow : public QWidget
 
     DesktopPet *m_pet;
     float m_scale;
+    float m_requestedScale = 1.0f; // 宠物请求的缩放；实际布局倍率 m_scale 可能因屏幕边界被下调
     MediaInfoSnapshot m_snap;
     QString m_layoutTime;   // 上次几何布局时的时间文本
     QString m_layoutStatus; // 上次几何布局时的状态文本

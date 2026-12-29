@@ -3,6 +3,7 @@
 // refreshAllRows() 在外部文件变更后同步各行的替换状态。
 #include "resourcewindow.h"
 #include "petwindow.h"
+#include "windowbounds.h"
 #include "inappfiledialog.h"
 
 #include <QApplication>
@@ -36,9 +37,16 @@ ResourceWindow::ResourceWindow(DesktopPet *pet, float scale)
 
 void ResourceWindow::updateScaleAndPosition(float scale)
 {
+    const QRect avail = WindowBounds::availableFor(m_pet->geometry(), m_pet);
+    scale = WindowBounds::fitScale(scale, 520.0f, 380.0f, avail);
     m_scale = scale;
     int sw = qMax(360, (int)(520 * scale));
     int sh = qMax(280, (int)(380 * scale));
+    if (avail.isValid())
+    {
+        sw = qMin(sw, qMax(1, avail.width() - 32));
+        sh = qMin(sh, qMax(1, avail.height() - 32));
+    }
     setFixedSize(sw, sh);
     int pad = 6;
     int mlr = qMax(8, (int)(12 * scale)), mtb = qMax(6, (int)(9 * scale));
@@ -454,6 +462,7 @@ void ResourceWindow::positionNearPet()
     if (m_pet)
     {
         QRect pr = m_pet->geometry();
-        move(pr.x() + pr.width() + 10, pr.y() + (pr.height() - height()) / 2);
+        const QRect avail = WindowBounds::availableFor(pr, m_pet);
+        move(WindowBounds::beside(size(), pr, avail));
     }
 }
