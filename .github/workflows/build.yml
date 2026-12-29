@@ -671,6 +671,7 @@ jobs:
           awk '/^  ci-passed:/{f=1} f' /tmp/bld.yml > /tmp/cp.txt
           grep -q 'for r in .*needs\.checks\.result.*needs\.deepsec\.result' /tmp/cp.txt || { echo "FAIL: ci-passed must fail when checks or deepsec fails"; exit 1; }
           grep -q '部分平台跳过' /tmp/cp.txt || { echo "FAIL: ci-passed must label partial skips as skipped"; exit 1; }
+          grep -q 'github.ref_type' /tmp/cp.txt || { echo "FAIL: ci-passed tag detection must use github.ref_type (not [ ... refs/tags/* ])"; exit 1; }
           grep -q '检查构建是否污染仓库' /tmp/bld.yml || { echo "FAIL: repo-clean check after build missing"; exit 1; }
           echo "OK: Werror builds + ci-passed gate + repo-clean check"
 
@@ -1669,7 +1670,7 @@ jobs:
           | FreeBSD | $(disp "$R_BSD") |
           SUMMARY_EOF
           if [ "$FAIL" = "1" ]; then echo "❌ 存在失败平台" >> "$GITHUB_STEP_SUMMARY"; exit 1; fi
-          if [ "${{ needs.checks.outputs.code }}" != "true" ] && [ "${{ github.ref }}" != refs/tags/* ]; then
+          if [ "${{ needs.checks.outputs.code }}" != "true" ] && [ "${{ github.ref_type }}" != "tag" ]; then
             echo "✅ 门禁通过，编译矩阵跳过（本次无代码变更）" >> "$GITHUB_STEP_SUMMARY"
           elif [ "$SKIPPED" = "1" ]; then
             echo "⏭ 部分平台跳过" >> "$GITHUB_STEP_SUMMARY"
