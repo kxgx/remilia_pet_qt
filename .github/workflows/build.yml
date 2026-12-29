@@ -672,8 +672,8 @@ jobs:
       # ============================================================
       - name: 51. 检查 deskflow 级平台矩阵
         run: |
-          if grep -q 'windows-11-arm' /tmp/bld.yml; then echo "FAIL: dynamic Windows ARM64 job must be removed (ARM64 is static-only)"; exit 1; fi
-          if grep -q 'RemiliaPet_Qt6-win-arm64\.zip' /tmp/bld.yml; then echo "FAIL: dynamic win-arm64.zip must not be published"; exit 1; fi
+          grep -q 'windows-11-arm' /tmp/bld.yml || { echo "FAIL: windows ARM64 dynamic job missing"; exit 1; }
+          grep -q 'RemiliaPet_Qt6-win-arm64\.zip' /tmp/bld.yml || { echo "FAIL: windows ARM64 dynamic zip missing"; exit 1; }
           grep -q 'vmactions/freebsd-vm' /tmp/bld.yml || { echo "FAIL: freebsd job missing"; exit 1; }
           LDM=$(awk '/^  linux-distros:/,/^    steps:/' /tmp/bld.yml | grep -c 'container:' || true)
           if [ "$LDM" -lt 15 ]; then
@@ -1409,7 +1409,7 @@ jobs:
   # ===================================================================
   release:
     name: 发布动态版
-    needs: [win-x64, mac-x64, mac-arm64, linux-x64, linux-arm64]
+    needs: [win-x64, windows-arm64, mac-x64, mac-arm64, linux-x64, linux-arm64]
     # 发布门禁：仅官方仓库的 tag 触发，PR/master push 一律不发布（防误发布）
     if: github.repository == 'kxgx/remilia_pet_qt' && startsWith(github.ref, 'refs/tags/v') && !contains(github.ref_name, '-')
     runs-on: ubuntu-latest
@@ -1478,6 +1478,47 @@ jobs:
           draft: false
           prerelease: false
           make_latest: false
+
+  # ===================================================================
+  # Windows ARM64 动态版（保留：与 ARM64 静态版并行发布）
+  # ===================================================================
+  windows-arm64:
+    name: Windows ARM64
+    needs: [checks, deepsec]
+    if: needs.checks.outputs.code == 'true' || startsWith(github.ref, 'refs/tags/')
+    runs-on: windows-11-arm
+    timeout-minutes: 40
+    permissions:
+      actions: write
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+      - name: 通过 install-qt-action 安装 Qt6（自动处理 ARM64 宿主工具依赖）
+        uses: jurplel/install-qt-action@v4
+        with:
+          version: '6.12.1'
+          arch: 'win64_msvc2022_arm64'
+          aqtsource: 'git+https://github.com/miurahr/aqtinstall.git@4c759852b1108cc801d8e24979136b895b5155d4'
+          cache: 'true'
+      - name: 配置 CMake
+        run: |
+          cmake -B build -S . -G "Visual Studio 18 2026" -A ARM64 `
+            -DCMAKE_PREFIX_PATH="${{ env.QT_ROOT_DIR }}" `
+            -DCMAKE_COMPILE_WARNING_AS_ERROR=ON
+      - name: 编译
+        run: cmake --build build --config Release --parallel
+      - name: 部署 Qt 动态库
+        run: |
+          & "${{ env.QT_ROOT_DIR }}/bin/windeployqt" build/Release/蕾米埃尔桌宠_Qt6.exe --release --no-translations
+      - name: 打包 zip
+        run: |
+          New-Item -ItemType Directory -Force -Path dist
+          Compress-Archive -Path build/Release/* -DestinationPath dist/RemiliaPet_Qt6-win-arm64.zip
+      - name: 上传构件
+        uses: actions/upload-artifact@v7
+        with:
+          name: RemiliaPet_Qt6-win-arm64
+          path: dist/
 
   # ===================================================================
   # Linux 发行版编译检查矩阵（同 deskflow：容器内编译，仅检查不打包）
@@ -1564,14 +1605,14 @@ jobs:
   # ===================================================================
   ci-passed:
     name: 全平台编译通过
-    needs: [checks, deepsec, win-x64, mac-x64, mac-arm64, linux-x64, linux-arm64, static, linux-distros, freebsd]
+    needs: [checks, deepsec, win-x64, mac-x64, mac-arm64, linux-x64, linux-arm64, windows-arm64, static, linux-distros, freebsd]
     if: always() && github.repository == 'kxgx/remilia_pet_qt'
     runs-on: ubuntu-latest
     steps:
       - name: 校验所有平台结果并生成编译摘要（官方 job summary 机制）
         run: |
           FAIL=0
-          for r in ${{ needs.win-x64.result }} ${{ needs.mac-x64.result }} ${{ needs.mac-arm64.result }} ${{ needs.linux-x64.result }} ${{ needs.linux-arm64.result }} ${{ needs.static.result }} ${{ needs.linux-distros.result }} ${{ needs.freebsd.result }}; do
+          for r in ${{ needs.win-x64.result }} ${{ needs.mac-x64.result }} ${{ needs.mac-arm64.result }} ${{ needs.linux-x64.result }} ${{ needs.linux-arm64.result }} ${{ needs.windows-arm64.result }} ${{ needs.static.result }} ${{ needs.linux-distros.result }} ${{ needs.freebsd.result }}; do
             if [ "$r" != "success" ] && [ "$r" != "skipped" ]; then FAIL=1; fi
           done
           # 结果码转中文显示（通过/跳过/失败）
@@ -1579,6 +1620,7 @@ jobs:
           R_CHECKS=${{ needs.checks.result }}
           R_DEEPSEC=${{ needs.deepsec.result }}
           R_WINX64=${{ needs.win-x64.result }}
+          R_WINARM=${{ needs.windows-arm64.result }}
           R_STATIC=${{ needs.static.result }}
           R_MACX64=${{ needs.mac-x64.result }}
           R_MACARM=${{ needs.mac-arm64.result }}
@@ -1594,6 +1636,7 @@ jobs:
           | 53 项约束检查 | $(disp "$R_CHECKS") |
           | DeepSec 漏洞审查 | $(disp "$R_DEEPSEC") |
           | Windows x64 | $(disp "$R_WINX64") |
+          | Windows ARM64（动态） | $(disp "$R_WINARM") |
           | Windows 静态版 (x64 / ARM64) | $(disp "$R_STATIC") |
           | macOS x64 (Intel) | $(disp "$R_MACX64") |
           | macOS ARM64 | $(disp "$R_MACARM") |

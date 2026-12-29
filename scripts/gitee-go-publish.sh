@@ -39,6 +39,7 @@ ASSETS=(
   "RemiliaPet_Qt6-linux-x64.rpm"
   "RemiliaPet_Qt6-linux-x64.tar.gz"
   "RemiliaPet_Qt6-win-arm64-static.zip"
+  "RemiliaPet_Qt6-win-arm64.zip"
   "RemiliaPet_Qt6-win-x64-static.zip"
   "RemiliaPet_Qt6-win-x64.zip"
   "RemiliaPet_Qt6-windows-arm64-static-Setup.exe"
