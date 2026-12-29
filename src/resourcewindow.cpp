@@ -103,7 +103,9 @@ void ResourceWindow::updateScaleAndPosition(float scale)
         rowLay->activate();
         if (QListWidgetItem *it = m_resList->item(i))
         {
-            const QSize rowHint = row->sizeHint();
+            // QListWidget::item 的 QSS padding:2px 会从 itemWidget 高度扣除 4px；
+            // 补回高度，避免 1.0 缩放时按钮/标签文字最后一行被竖向裁切。
+            const QSize rowHint = row->sizeHint() + QSize(0, 4);
             it->setSizeHint(rowHint);
         }
     }
