@@ -651,6 +651,10 @@ jobs:
             grep -q "github.repository == 'kxgx/remilia_pet_qt'" $f || { echo "FAIL: release jobs must require the official repository"; exit 1; }
             grep -q 'refs/tags/' $f || { echo "FAIL: release jobs must be tag-only (prevent accidental publish on PR/master push)"; exit 1; }
           done
+          grep -q 'static' /tmp/rl1.txt || { echo "FAIL: dynamic release must wait for the static matrix"; exit 1; }
+          awk '/^  release:/,/^  release-static:/' /tmp/bld.yml > /tmp/rel.txt
+          if grep -q 'RemiliaPet_Qt6-.*-static' /tmp/rel.txt; then echo "FAIL: dynamic release must not upload static assets (owned by release-static)"; exit 1; fi
+          grep -q 'RemiliaPet_Qt6-win-arm64.zip' /tmp/rel.txt || { echo "FAIL: dynamic release must publish win-arm64.zip"; exit 1; }
           echo "OK: release jobs gated by official repository + tag"
 
       # ============================================================
@@ -1409,7 +1413,7 @@ jobs:
   # ===================================================================
   release:
     name: 发布动态版
-    needs: [win-x64, windows-arm64, mac-x64, mac-arm64, linux-x64, linux-arm64]
+    needs: [win-x64, windows-arm64, mac-x64, mac-arm64, linux-x64, linux-arm64, static]
     # 发布门禁：仅官方仓库的 tag 触发，PR/master push 一律不发布（防误发布）
     if: github.repository == 'kxgx/remilia_pet_qt' && startsWith(github.ref, 'refs/tags/v') && !contains(github.ref_name, '-')
     runs-on: ubuntu-latest
@@ -1429,6 +1433,8 @@ jobs:
       - name: 生成校验和与变更摘要（deskflow 同款）
         run: |
           echo "Build: ${{ github.ref_name }}" > sums.txt
+          # Download includes static artifacts so sums.txt covers all 16 binaries;
+          # only dynamic files are uploaded here, static six are owned by release-static.
           sha256sum RemiliaPet_Qt6-* >> sums.txt
           CHANGES=$(git log --abbrev=8 --abbrev-commit --pretty=format:" - %s(%h) by %an" -15)
           { echo "## 最近变更:"; echo "$CHANGES"; } > changelog.txt
@@ -1436,7 +1442,16 @@ jobs:
         uses: softprops/action-gh-release@v3
         with:
           files: |
-            RemiliaPet_Qt6-*
+            RemiliaPet_Qt6-win-x64.zip
+            RemiliaPet_Qt6-win-arm64.zip
+            RemiliaPet_Qt6-mac-x64.dmg
+            RemiliaPet_Qt6-mac-arm64.dmg
+            RemiliaPet_Qt6-linux-x64.deb
+            RemiliaPet_Qt6-linux-x64.rpm
+            RemiliaPet_Qt6-linux-x64.tar.gz
+            RemiliaPet_Qt6-linux-arm64.deb
+            RemiliaPet_Qt6-linux-arm64.rpm
+            RemiliaPet_Qt6-linux-arm64.tar.gz
             sums.txt
             changelog.txt
           body_path: .github/release-notes/v1.0.11.md
