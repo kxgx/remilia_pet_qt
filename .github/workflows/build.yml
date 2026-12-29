@@ -1660,9 +1660,9 @@ jobs:
           | Linux 15 发行版矩阵 | $(disp "$R_DISTRO") |
           | FreeBSD | $(disp "$R_BSD") |
           SUMMARY_EOF
-          if [ "$FAIL" = "1" ]; then echo "❌ 存在失败平台" >> "$GITHUB_STEP_SUMMARY"; exit 1; fi
+          if [ "$FAIL" = "1" ]; then echo "❌ 全部平台编译失败" >> "$GITHUB_STEP_SUMMARY"; exit 1; fi
           if [ "${{ needs.checks.outputs.code }}" != "true" ] && [ "${{ github.ref }}" != refs/tags/* ]; then
             echo "✅ 门禁通过，编译矩阵跳过（本次无代码变更）" >> "$GITHUB_STEP_SUMMARY"
           else
-            echo "✅ 全部平台编译检查通过" >> "$GITHUB_STEP_SUMMARY"
+            echo "✅ 全部平台编译通过" >> "$GITHUB_STEP_SUMMARY"
           fi
