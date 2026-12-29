@@ -668,6 +668,8 @@ jobs:
             exit 1
           fi
           grep -q '^  ci-passed:' /tmp/bld.yml || { echo "FAIL: ci-passed gate job missing"; exit 1; }
+          awk '/^  ci-passed:/{f=1} f' /tmp/bld.yml > /tmp/cp.txt
+          grep -q 'for r in .*needs\.checks\.result.*needs\.deepsec\.result' /tmp/cp.txt || { echo "FAIL: ci-passed must fail when checks or deepsec fails"; exit 1; }
           grep -q '检查构建是否污染仓库' /tmp/bld.yml || { echo "FAIL: repo-clean check after build missing"; exit 1; }
           echo "OK: Werror builds + ci-passed gate + repo-clean check"
 
@@ -1627,6 +1629,9 @@ jobs:
       - name: 校验所有平台结果并生成编译检查摘要（官方 job summary 机制）
         run: |
           FAIL=0
+          for r in ${{ needs.checks.result }} ${{ needs.deepsec.result }}; do
+            if [ "$r" != "success" ]; then FAIL=1; fi
+          done
           for r in ${{ needs.win-x64.result }} ${{ needs.mac-x64.result }} ${{ needs.mac-arm64.result }} ${{ needs.linux-x64.result }} ${{ needs.linux-arm64.result }} ${{ needs.windows-arm64.result }} ${{ needs.static.result }} ${{ needs.linux-distros.result }} ${{ needs.freebsd.result }}; do
             if [ "$r" != "success" ] && [ "$r" != "skipped" ]; then FAIL=1; fi
           done
@@ -1660,7 +1665,7 @@ jobs:
           | Linux 15 发行版矩阵 | $(disp "$R_DISTRO") |
           | FreeBSD | $(disp "$R_BSD") |
           SUMMARY_EOF
-          if [ "$FAIL" = "1" ]; then echo "❌ 全部平台编译失败" >> "$GITHUB_STEP_SUMMARY"; exit 1; fi
+          if [ "$FAIL" = "1" ]; then echo "❌ 存在失败平台" >> "$GITHUB_STEP_SUMMARY"; exit 1; fi
           if [ "${{ needs.checks.outputs.code }}" != "true" ] && [ "${{ github.ref }}" != refs/tags/* ]; then
             echo "✅ 门禁通过，编译矩阵跳过（本次无代码变更）" >> "$GITHUB_STEP_SUMMARY"
           else
