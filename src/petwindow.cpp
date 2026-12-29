@@ -63,8 +63,9 @@
 // 键位显示钩子回调的桌宠实例（构造函数中赋值，声明须在构造函数之前）
 static DesktopPet *s_keyPet = nullptr;
 
-// 非常驻音乐信息：暂停后保留展示 10 秒，超时隐藏；恢复播放时重新显示
-static constexpr int kMusicPauseHideMs = 10000;
+// 非常驻音乐信息：暂停后停留 2.5 秒再隐藏；叠加后端/UI 各 800ms 轮询后，
+// 从用户暂停到隐藏最坏约 4.1 秒，满足 5 秒内隐藏；恢复播放时重新显示。
+static constexpr int kMusicPauseHideMs = 2500;
 
 static QString screenKey(QScreen *screen)
 {
@@ -1371,6 +1372,7 @@ DesktopPet::DesktopPet(QWidget *parent) : QLabel(parent)
 
     m_musicPauseTimer = new QTimer(this);
     m_musicPauseTimer->setSingleShot(true);
+    m_musicPauseTimer->setTimerType(Qt::PreciseTimer);
     m_musicPauseTimer->setInterval(kMusicPauseHideMs);
     connect(m_musicPauseTimer, &QTimer::timeout, this, [this]()
             {
@@ -1869,28 +1871,27 @@ void DesktopPet::contextMenuEvent(QContextMenuEvent *)
 {
     QMenu menu(this);
     refreshAutoStartState();
-    int fs = qMax(9, (int)(15 * m_scale));
-    int pv = qMax(4, (int)(8 * m_scale));
-    int ph = qMax(12, (int)(24 * m_scale));
-    int mv = qMax(1, (int)(3 * m_scale));
-    int mh = qMax(3, (int)(6 * m_scale));
-    int br = qMax(5, (int)(10 * m_scale));
-    int ibr = qMax(2, (int)(5 * m_scale));
-    int mp = qMax(2, (int)(6 * m_scale));
-    int bw = qMax(1, (int)(2 * m_scale));
-    int smv = qMax(2, (int)(5 * m_scale));
-    int smh = qMax(5, (int)(10 * m_scale));
+    // 菜单字号/间距随桌宠缩放，但倍率封顶 1.5：高缩放时顶层菜单仍保持紧凑，
+    // 避免在 768p/900p 等屏幕上被 Qt 拆成多列。
+    const float menuScale = qMin(m_scale, 1.5f);
+    int fs = qMax(9, (int)(15 * menuScale));
+    int pv = qMax(4, (int)(8 * menuScale));
+    int ph = qMax(12, (int)(24 * menuScale));
+    int mv = qMax(1, (int)(3 * menuScale));
+    int mh = qMax(3, (int)(6 * menuScale));
+    int br = qMax(5, (int)(10 * menuScale));
+    int ibr = qMax(2, (int)(5 * menuScale));
+    int mp = qMax(2, (int)(6 * menuScale));
+    int bw = qMax(1, (int)(2 * menuScale));
+    int smv = qMax(2, (int)(5 * menuScale));
+    int smh = qMax(5, (int)(10 * menuScale));
     menu.setStyleSheet(menuStylesheet(fs, pv, ph, mv, mh, br, ibr, mp, bw, smv, smh));
 
-    QAction *drawAction = menu.addAction(QString::fromUtf8("\u2728 \u5E78\u8FD0\u62BD\u5361"));
-    QAction *timerAction = menu.addAction(QString::fromUtf8("\u23F0 \u95F9\u949F\u8BA1\u65F6"));
-    QAction *drawingAction = menu.addAction(QString::fromUtf8("\U0001F3A8 \u968F\u673A\u753B\u753B"));
-    QAction *volumeAction = menu.addAction(QString::fromUtf8("\U0001F50A \u97F3\u91CF\u8C03\u8282"));
-    QAction *authorAction = menu.addAction(QString::fromUtf8("\u2117 \u5236\u4F5C\u58F0\u660E"));
-    QAction *resourceAction = menu.addAction(QString::fromUtf8("\U0001F4C1 \u8D44\u6E90\u66FF\u6362"));
-    QAction *appearanceAction = menu.addAction(QString::fromUtf8("\U0001F3A8 \u5916\u89C2\u8C03\u8282"));
-    QMenu *screenMenu = menu.addMenu(QString::fromUtf8("\U0001F5A5 \u9009\u62E9\u663E\u793A\u5668\u5E38\u9A7B"));
-    populateScreenMenu(screenMenu);
+    QMenu *interactMenu = menu.addMenu(QString::fromUtf8("\u4E92\u52A8"));
+    QAction *drawAction = interactMenu->addAction(QString::fromUtf8("\u2728 \u5E78\u8FD0\u62BD\u5361"));
+    QAction *timerAction = interactMenu->addAction(QString::fromUtf8("\u23F0 \u95F9\u949F\u8BA1\u65F6"));
+    QAction *drawingAction = interactMenu->addAction(QString::fromUtf8("\U0001F3A8 \u968F\u673A\u753B\u753B"));
+    QAction *volumeAction = interactMenu->addAction(QString::fromUtf8("\U0001F50A \u97F3\u91CF\u8C03\u8282"));
 
     if (m_isDrawingCard)
     {
@@ -1898,8 +1899,9 @@ void DesktopPet::contextMenuEvent(QContextMenuEvent *)
         drawingAction->setEnabled(false);
     }
 
-    menu.addSeparator();
-    QMenu *fontMenu = menu.addMenu("字体");
+    QMenu *lookMenu = menu.addMenu(QString::fromUtf8("\u5916\u89C2\u4E0E\u5185\u5BB9"));
+    QAction *appearanceAction = lookMenu->addAction(QString::fromUtf8("\U0001F3A8 \u5916\u89C2\u8C03\u8282"));
+    QMenu *fontMenu = lookMenu->addMenu("字体");
     QAction *fontDefault = fontMenu->addAction("系统默认");
     fontDefault->setCheckable(true);
     if (m_fontFamily.isEmpty())
@@ -1907,7 +1909,7 @@ void DesktopPet::contextMenuEvent(QContextMenuEvent *)
     fontMenu->addSeparator();
     QWidgetAction *fontListAction = new QWidgetAction(fontMenu);
     QListWidget *fontList = new QListWidget();
-    fontList->setMaximumHeight(qMax(150, (int)(350 * m_scale)));
+    fontList->setMaximumHeight(qMax(150, (int)(350 * menuScale)));
     fontList->setVerticalScrollBarPolicy(Qt::ScrollBarAsNeeded);
     fontList->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
     fontList->setStyleSheet(
@@ -1993,12 +1995,12 @@ void DesktopPet::contextMenuEvent(QContextMenuEvent *)
         fontMenu->close(); });
     fontListAction->setDefaultWidget(fontList);
     fontMenu->addAction(fontListAction);
-    QMenu *sizeSubMenu = menu.addMenu(QString::fromUtf8("\u5B57\u4F53\u5927\u5C0F"));
+    QMenu *sizeSubMenu = lookMenu->addMenu(QString::fromUtf8("\u5B57\u4F53\u5927\u5C0F"));
     QWidgetAction *sizeSliderAction = new QWidgetAction(sizeSubMenu);
     QWidget *sizeWidget = new QWidget();
     QHBoxLayout *sizeLayout = new QHBoxLayout(sizeWidget);
-    int sm = qMax(2, (int)(6 * m_scale));
-    sizeLayout->setContentsMargins(qMax(4, (int)(8 * m_scale)), 2, qMax(4, (int)(8 * m_scale)), 2);
+    int sm = qMax(2, (int)(6 * menuScale));
+    sizeLayout->setContentsMargins(qMax(4, (int)(8 * menuScale)), 2, qMax(4, (int)(8 * menuScale)), 2);
     sizeLayout->setSpacing(sm);
     QSlider *sizeSlider = new QSlider(Qt::Horizontal);
     sizeSlider->setRange(8, 36);
@@ -2020,7 +2022,7 @@ void DesktopPet::contextMenuEvent(QContextMenuEvent *)
         applyFontPreference(); });
     sizeSliderAction->setDefaultWidget(sizeWidget);
     sizeSubMenu->addAction(sizeSliderAction);
-    QMenu *weightMenu = menu.addMenu(QString::fromUtf8("\u5B57\u4F53\u7C97\u7EC6"));
+    QMenu *weightMenu = lookMenu->addMenu(QString::fromUtf8("\u5B57\u4F53\u7C97\u7EC6"));
     QActionGroup *weightGroup = new QActionGroup(weightMenu);
     weightGroup->setExclusive(true);
     QAction *boldAct = weightMenu->addAction(QString::fromUtf8("\u7C97\u4F53"));
@@ -2033,36 +2035,46 @@ void DesktopPet::contextMenuEvent(QContextMenuEvent *)
         boldAct->setChecked(true);
     else
         normalAct->setChecked(true);
-    menu.addSeparator();
-    QAction *topAction = menu.addAction(QString::fromUtf8("\u7F6E\u9876\u663E\u793A"));
+    QAction *resourceAction = lookMenu->addAction(QString::fromUtf8("\U0001F4C1 \u8D44\u6E90\u66FF\u6362"));
+    QAction *authorAction = lookMenu->addAction(QString::fromUtf8("\u2117 \u5236\u4F5C\u58F0\u660E"));
+
+    QMenu *controlMenu = menu.addMenu(QString::fromUtf8("\u684C\u5BA0\u63A7\u5236"));
+    QAction *topAction = controlMenu->addAction(QString::fromUtf8("\u7F6E\u9876\u663E\u793A"));
     topAction->setCheckable(true);
     topAction->setChecked(m_stayOnTop);
-    QAction *mouseAction = menu.addAction(QString::fromUtf8("\u9F20\u6807\u7A7F\u900F"));
+    QAction *mouseAction = controlMenu->addAction(QString::fromUtf8("\u9F20\u6807\u7A7F\u900F"));
     mouseAction->setCheckable(true);
     mouseAction->setChecked(m_mouseTransparent);
-    QAction *autoStartAction = menu.addAction(QString::fromUtf8("\u767B\u5F55\u65F6\u81EA\u542F"));
-    autoStartAction->setCheckable(true);
-    autoStartAction->setChecked(m_autoStart);
-    QAction *keyAction = menu.addAction(QString::fromUtf8("\u2328 \u952E\u4F4D\u663E\u793A"));
+    QAction *resetAction = controlMenu->addAction(QString::fromUtf8("重置大小 (100%)"));
+
+    QMenu *keyMusicMenu = menu.addMenu(QString::fromUtf8("\u952E\u4F4D\u4E0E\u97F3\u4E50"));
+    QAction *keyAction = keyMusicMenu->addAction(QString::fromUtf8("\u2328 \u952E\u4F4D\u663E\u793A"));
     keyAction->setCheckable(true);
     keyAction->setChecked(m_keyDisplayEnabled);
-    QAction *keyTopAction = menu.addAction(QString::fromUtf8("\u2328 \u952E\u4F4D\u663E\u793A\u7F6E\u9876"));
+    QAction *keyTopAction = keyMusicMenu->addAction(QString::fromUtf8("\u2328 \u952E\u4F4D\u663E\u793A\u7F6E\u9876"));
     keyTopAction->setCheckable(true);
     keyTopAction->setChecked(m_keyDisplayOnTop);
     keyTopAction->setEnabled(m_keyDisplayEnabled);
 #ifdef Q_OS_WIN
-    QAction *musicAction = menu.addAction(QString::fromUtf8("\U0001F3B5 \u97F3\u4E50\u4FE1\u606F\u663E\u793A"));
+    QAction *musicAction = keyMusicMenu->addAction(QString::fromUtf8("\U0001F3B5 \u97F3\u4E50\u4FE1\u606F\u663E\u793A"));
     musicAction->setCheckable(true);
     musicAction->setChecked(m_musicInfoEnabled);
-    QAction *musicPersistAction = menu.addAction(QString::fromUtf8("\U0001F3B5 \u97F3\u4E50\u4FE1\u606F\u5E38\u9A7B"));
+    QAction *musicPersistAction = keyMusicMenu->addAction(QString::fromUtf8("\U0001F3B5 \u97F3\u4E50\u4FE1\u606F\u5E38\u9A7B"));
     musicPersistAction->setCheckable(true);
     musicPersistAction->setChecked(m_musicInfoPersistent);
     musicPersistAction->setEnabled(m_musicInfoEnabled);
 #endif
-    QAction *resetAction = menu.addAction(QString::fromUtf8("重置大小 (100%)"));
+
+    QMenu *systemMenu = menu.addMenu(QString::fromUtf8("\u7CFB\u7EDF"));
+    QMenu *screenMenu = systemMenu->addMenu(QString::fromUtf8("\U0001F5A5 \u663E\u793A\u5668\u5E38\u9A7B"));
+    populateScreenMenu(screenMenu);
+    QAction *autoStartAction = systemMenu->addAction(QString::fromUtf8("\u767B\u5F55\u65F6\u81EA\u542F"));
+    autoStartAction->setCheckable(true);
+    autoStartAction->setChecked(m_autoStart);
+
     menu.addSeparator();
     QAction *hideAction = menu.addAction(QString::fromUtf8("隐藏桌宠"));
-    QAction *quitAction = menu.addAction(QString::fromUtf8("退出桌宠"));
+    QAction *quitAction = menu.addAction(QString::fromUtf8("退出程序"));
 
     QRect pr = geometry();
     QSize ms = menu.sizeHint();
@@ -2846,7 +2858,8 @@ void DesktopPet::pollGamepadState()
 // 音乐信息轮询（800ms）：
 // - 无媒体会话/标题为空：立即隐藏；
 // - 播放中或常驻模式：显示并清除暂停倒计时；
-// - 非常驻（默认）：暂停后保留展示 10 秒，超时隐藏；恢复播放即重新显示。
+// - 非常驻（默认）：暂停后最多保留 2.5 秒，超时隐藏；叠加两级 800ms 轮询，
+//   最坏约 4.1 秒内隐藏（严格 ≤5 秒）；恢复播放后重新显示。
 void DesktopPet::pollMediaInfo()
 {
     if (!m_musicInfoEnabled)
@@ -2864,6 +2877,13 @@ void DesktopPet::pollMediaInfo()
     if (!m_musicWindow)
         m_musicWindow = new MusicWindow(this, m_scale, m_stayOnTop);
     auto *w = static_cast<MusicWindow *>(m_musicWindow.data());
+    if (!snap.isPlaying && !m_musicInfoPersistent && m_musicPauseExpired)
+    {
+        // 超时隐藏期间不做布局/更新；恢复播放或切常驻后再刷新并显示
+        if (w->isVisible())
+            w->hide();
+        return;
+    }
     w->updateInfo(snap);
     if (snap.isPlaying || m_musicInfoPersistent)
     {
@@ -2871,16 +2891,9 @@ void DesktopPet::pollMediaInfo()
             m_musicPauseTimer->stop();
         m_musicPauseExpired = false;
     }
-    else
+    else if (m_musicPauseTimer && !m_musicPauseTimer->isActive())
     {
-        if (m_musicPauseExpired)
-        {
-            if (w->isVisible())
-                w->hide();
-            return;
-        }
-        if (m_musicPauseTimer && !m_musicPauseTimer->isActive())
-            m_musicPauseTimer->start();
+        m_musicPauseTimer->start();
     }
     if (!w->isVisible())
     {
@@ -2919,47 +2932,24 @@ void DesktopPet::setupTrayIcon()
     m_trayMenu->setStyleSheet(
         "QMenu{background:#FF8DA1;border:2px solid #fff;border-radius:10px;padding:6px 0;}"
         "QMenu::item{background:transparent;color:#fff;font-size:15px;font-weight:bold;padding:8px 24px;margin:3px 6px;border-radius:5px;}"
-        "QMenu::item:selected{background:#FF6B8B;}");
-    QAction *showAction = m_trayMenu->addAction(QString::fromUtf8("显示桌面宠物"));
+        "QMenu::item:selected{background:#FF6B8B;}"
+        "QMenu::item:disabled{color:#FFC0CB;}");
+    QMenu *trayControlMenu = m_trayMenu->addMenu(QString::fromUtf8("\u684C\u5BA0\u63A7\u5236"));
+    QAction *showAction = trayControlMenu->addAction(QString::fromUtf8("显示桌宠"));
     connect(showAction, &QAction::triggered, this, [this]()
             { show(); });
-    QAction *hideAction = m_trayMenu->addAction(QString::fromUtf8("隐藏桌面宠物"));
+    QAction *hideAction = trayControlMenu->addAction(QString::fromUtf8("隐藏桌宠"));
     connect(hideAction, &QAction::triggered, this, &DesktopPet::hide);
-    m_trayMenu->addSeparator();
-    m_trayMouseAction = m_trayMenu->addAction(QString::fromUtf8("鼠标穿透"));
+    m_trayMouseAction = trayControlMenu->addAction(QString::fromUtf8("鼠标穿透"));
     m_trayMouseAction->setCheckable(true);
     connect(m_trayMouseAction, &QAction::triggered, this, &DesktopPet::toggleMouseTransparent);
-    m_trayAutoStartAction = m_trayMenu->addAction(QString::fromUtf8("\u767B\u5F55\u65F6\u81EA\u542F"));
-    m_trayAutoStartAction->setCheckable(true);
-    m_trayAutoStartAction->setChecked(m_autoStart);
-    connect(m_trayAutoStartAction, &QAction::triggered, this, &DesktopPet::toggleAutoStart);
-    m_trayMenu->addSeparator();
-    m_trayKeyAction = m_trayMenu->addAction(QString::fromUtf8("\u2328 \u952E\u4F4D\u663E\u793A"));
-    m_trayKeyAction->setCheckable(true);
-    m_trayKeyAction->setChecked(m_keyDisplayEnabled);
-    connect(m_trayKeyAction, &QAction::triggered, this, &DesktopPet::toggleKeyDisplay);
-    m_trayKeyTopAction = m_trayMenu->addAction(QString::fromUtf8("\u2328 \u952E\u4F4D\u663E\u793A\u7F6E\u9876"));
-    m_trayKeyTopAction->setCheckable(true);
-    m_trayKeyTopAction->setChecked(m_keyDisplayOnTop);
-    m_trayKeyTopAction->setEnabled(m_keyDisplayEnabled);
-    connect(m_trayKeyTopAction, &QAction::triggered, this, &DesktopPet::toggleKeyDisplayOnTop);
-#ifdef Q_OS_WIN
-    m_trayMusicAction = m_trayMenu->addAction(QString::fromUtf8("\U0001F3B5 \u97F3\u4E50\u4FE1\u606F\u663E\u793A"));
-    m_trayMusicAction->setCheckable(true);
-    m_trayMusicAction->setChecked(m_musicInfoEnabled);
-    connect(m_trayMusicAction, &QAction::triggered, this, &DesktopPet::toggleMusicInfo);
-    m_trayMusicPersistentAction = m_trayMenu->addAction(QString::fromUtf8("\U0001F3B5 \u97F3\u4E50\u4FE1\u606F\u5E38\u9A7B"));
-    m_trayMusicPersistentAction->setCheckable(true);
-    m_trayMusicPersistentAction->setChecked(m_musicInfoPersistent);
-    m_trayMusicPersistentAction->setEnabled(m_musicInfoEnabled);
-    connect(m_trayMusicPersistentAction, &QAction::triggered, this, &DesktopPet::toggleMusicPersistent);
-#endif
-    m_trayMenu->addSeparator();
-    QAction *appearanceAction = m_trayMenu->addAction(QString::fromUtf8("\U0001F3A8 \u5916\u89C2\u8C03\u8282"));
+
+    QMenu *trayLookMenu = m_trayMenu->addMenu(QString::fromUtf8("\u5916\u89C2\u4E0E\u5185\u5BB9"));
+    QAction *appearanceAction = trayLookMenu->addAction(QString::fromUtf8("\U0001F3A8 \u5916\u89C2\u8C03\u8282"));
     connect(appearanceAction, &QAction::triggered, this, &DesktopPet::startAppearanceFeature);
     // 托盘兜底：全局透明度可通过托盘菜单直接调节；即使外观侧窗本身已淡出仍可操作。
     // 百分比为 10% 步进，勾选当前值；「重置透明度」只恢复透明度（100%），不改颜色。
-    m_trayOpacityMenu = m_trayMenu->addMenu(QString::fromUtf8("\u900F\u660E\u5EA6"));
+    m_trayOpacityMenu = trayLookMenu->addMenu(QString::fromUtf8("\u900F\u660E\u5EA6"));
     for (int percent = 20; percent <= 100; percent += 10)
     {
         QAction *opacityAction = m_trayOpacityMenu->addAction(QString("%1%").arg(percent));
@@ -2978,12 +2968,35 @@ void DesktopPet::setupTrayIcon()
         saveSettings(); });
     connect(m_trayOpacityMenu, &QMenu::aboutToShow, this, &DesktopPet::syncTrayOpacityActions);
     syncTrayOpacityActions();
-    m_trayScreenMenu = m_trayMenu->addMenu(QString::fromUtf8("\U0001F5A5 \u9009\u62E9\u663E\u793A\u5668\u5E38\u9A7B"));
+
+    QMenu *trayKeyMusicMenu = m_trayMenu->addMenu(QString::fromUtf8("\u952E\u4F4D\u4E0E\u97F3\u4E50"));
+    m_trayKeyAction = trayKeyMusicMenu->addAction(QString::fromUtf8("\u2328 \u952E\u4F4D\u663E\u793A"));
+    m_trayKeyAction->setCheckable(true);
+    m_trayKeyAction->setChecked(m_keyDisplayEnabled);
+    connect(m_trayKeyAction, &QAction::triggered, this, &DesktopPet::toggleKeyDisplay);
+    m_trayKeyTopAction = trayKeyMusicMenu->addAction(QString::fromUtf8("\u2328 \u952E\u4F4D\u663E\u793A\u7F6E\u9876"));
+    m_trayKeyTopAction->setCheckable(true);
+    m_trayKeyTopAction->setChecked(m_keyDisplayOnTop);
+    m_trayKeyTopAction->setEnabled(m_keyDisplayEnabled);
+    connect(m_trayKeyTopAction, &QAction::triggered, this, &DesktopPet::toggleKeyDisplayOnTop);
+#ifdef Q_OS_WIN
+    m_trayMusicAction = trayKeyMusicMenu->addAction(QString::fromUtf8("\U0001F3B5 \u97F3\u4E50\u4FE1\u606F\u663E\u793A"));
+    m_trayMusicAction->setCheckable(true);
+    m_trayMusicAction->setChecked(m_musicInfoEnabled);
+    connect(m_trayMusicAction, &QAction::triggered, this, &DesktopPet::toggleMusicInfo);
+    m_trayMusicPersistentAction = trayKeyMusicMenu->addAction(QString::fromUtf8("\U0001F3B5 \u97F3\u4E50\u4FE1\u606F\u5E38\u9A7B"));
+    m_trayMusicPersistentAction->setCheckable(true);
+    m_trayMusicPersistentAction->setChecked(m_musicInfoPersistent);
+    m_trayMusicPersistentAction->setEnabled(m_musicInfoEnabled);
+    connect(m_trayMusicPersistentAction, &QAction::triggered, this, &DesktopPet::toggleMusicPersistent);
+#endif
+
+    QMenu *traySystemMenu = m_trayMenu->addMenu(QString::fromUtf8("\u7CFB\u7EDF"));
+    m_trayScreenMenu = traySystemMenu->addMenu(QString::fromUtf8("\U0001F5A5 \u663E\u793A\u5668\u5E38\u9A7B"));
     populateScreenMenu(m_trayScreenMenu);
     connect(m_trayScreenMenu, &QMenu::aboutToShow, this, [this]()
             { populateScreenMenu(m_trayScreenMenu); });
-    m_trayMenu->addSeparator();
-    QAction *resetPosAction = m_trayMenu->addAction(QString::fromUtf8("重置位置"));
+    QAction *resetPosAction = traySystemMenu->addAction(QString::fromUtf8("重置位置"));
     connect(resetPosAction, &QAction::triggered, this, [this]()
             {
         QScreen *sc = pinnedScreenOrNull();
@@ -2994,6 +3007,11 @@ void DesktopPet::setupTrayIcon()
         move(qMax(avail.left(), avail.right() - width() - 30), qMax(avail.top(), avail.bottom() - height() - 30));
         updateSideWindowPositions();
         saveSettings(); });
+    m_trayAutoStartAction = traySystemMenu->addAction(QString::fromUtf8("\u767B\u5F55\u65F6\u81EA\u542F"));
+    m_trayAutoStartAction->setCheckable(true);
+    m_trayAutoStartAction->setChecked(m_autoStart);
+    connect(m_trayAutoStartAction, &QAction::triggered, this, &DesktopPet::toggleAutoStart);
+
     m_trayMenu->addSeparator();
     QAction *quitAction = m_trayMenu->addAction(QString::fromUtf8("退出程序"));
     connect(quitAction, &QAction::triggered, qApp, []()

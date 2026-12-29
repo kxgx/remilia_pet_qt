@@ -59,38 +59,66 @@ MusicWindow::MusicWindow(DesktopPet *pet, float scale, bool stayOnTop)
 void MusicWindow::updateInfo(const MediaInfoSnapshot &snap)
 {
     m_snap = snap;
-    rebuildLayout();
-    positionNearPet(); // 隐藏→显示期间宠物可能移动过，显示前重新贴靠
+    // 仅在时间/状态文本变化时重算几何（如出现小时位、状态宽度变化），
+    // 其余 800ms 快照刷新只重建内容并重贴靠，避免每次轮询都重设窗口几何与样式。
+    if (timeText() == m_layoutTime && statusText() == m_layoutStatus)
+    {
+        rebuildLayout();
+        positionNearPet();
+        return;
+    }
+    updateScaleAndPosition(m_scale);
 }
 
 void MusicWindow::updateScaleAndPosition(float scale)
 {
     m_scale = scale;
-    const int w = qMax(200, static_cast<int>(kWinW * scale));
+    const int baseW = qMax(200, static_cast<int>(kWinW * scale));
     const int h = qMax(84, static_cast<int>(kWinH * scale));
     const int cover = qMax(48, static_cast<int>(88 * scale));
-    setFixedSize(w, h);
-    m_cover->setGeometry(10, (h - cover) / 2, cover, cover);
     const int x0 = cover + 22;
-    const int colW = w - x0 - 12;
+    const int rightMargin = 12;
     const int titleFs = qMax(13, static_cast<int>(15 * scale));
     const int artistFs = qMax(11, static_cast<int>(12 * scale));
     const int statusFs = qMax(11, static_cast<int>(12 * scale));
+    // 状态与时间按实际文本分配宽度：状态靠左、时间靠右。时间不再固定挤在右半列，
+    // 小缩放或长时长（含小时位）时窗口自动扩宽到足以完整显示「当前 / 总时长」。
+    QFont timeFont = m_time->font();
+    timeFont.setPixelSize(statusFs);
+    QFont statusFont = m_status->font();
+    statusFont.setPixelSize(statusFs);
+    statusFont.setBold(true);
+    const QFontMetrics timeMetrics(timeFont);
+    const QFontMetrics statusMetrics(statusFont);
+    const int timeW = timeMetrics.horizontalAdvance(timeText()) + 4;
+    const int statusW = qMax(statusMetrics.horizontalAdvance(QString::fromUtf8("\u64AD\u653E\u4E2D")),
+                             statusMetrics.horizontalAdvance(QString::fromUtf8("\u5DF2\u6682\u505C"))) +
+                        4;
+    const int labelH = qMax(statusFs + 6, statusMetrics.height() + 2);
+    const int w = qMax(baseW, x0 + statusW + 8 + timeW + rightMargin);
+    const int colW = w - x0 - rightMargin;
+    const int oldCoverSide = m_cover->height();
+    setFixedSize(w, h);
+    m_cover->setGeometry(10, (h - cover) / 2, cover, cover);
     m_title->setGeometry(x0, 8, colW, titleFs + 8);
     m_title->setStyleSheet(QString("color:#FF8DA1;font-weight:bold;font-size:%1px;background:transparent;").arg(titleFs));
     m_artist->setGeometry(x0, 8 + titleFs + 8, colW, artistFs + 6);
     m_artist->setStyleSheet(QString("color:#E8E8E8;font-size:%1px;background:transparent;").arg(artistFs));
-    // 状态行基准 y=h-38（h=84 最小高度与 scale=1 时），底部与进度条（h-18）留 2px 以上间距；
-    // 大缩放时 statusFs 增大，按增量上移，避免固定偏移压到进度条或超出窗口底边
-    const int statusY = h - 38 - qMax(0, statusFs - 12);
-    m_status->setGeometry(x0, statusY, colW / 2, statusFs + 6);
+    // 状态/时间标签高度按字体行高取足（高缩放时 statusFs+6 可能小于实际行高），
+    // 状态行底部与进度条（h-18）固定留 2px，避免高缩放/换字体时裁切字形。
+    const int statusY = h - 18 - 2 - labelH;
+    m_status->setGeometry(x0, statusY, statusW, labelH);
+    m_status->setAlignment(Qt::AlignLeft | Qt::AlignVCenter);
     m_status->setStyleSheet(QString("color:#FF8DA1;font-weight:bold;font-size:%1px;background:transparent;").arg(statusFs));
-    m_time->setGeometry(x0 + colW / 2, statusY, colW / 2, statusFs + 6);
+    m_time->setGeometry(x0 + colW - timeW, statusY, timeW, labelH);
     m_time->setStyleSheet(QString("color:#9A9A9A;font-size:%1px;background:transparent;").arg(statusFs));
     m_time->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
     m_barBg->setGeometry(x0, h - 18, colW, 8);
     m_barBg->setStyleSheet("background:#3A3A3A;border-radius:4px;");
-    m_coverCacheKey = -1; // 尺寸变化：强制重缩放封面
+    if (cover != oldCoverSide)
+        m_coverCacheKey = -1; // 封面尺寸变化：强制重缩放封面
+    m_layoutTime = timeText();
+    m_layoutStatus = statusText();
     rebuildLayout();
     positionNearPet();
 }
@@ -192,6 +220,11 @@ void MusicWindow::positionNearPet()
     {
         move(cand.topLeft());
     }
+}
+
+QString MusicWindow::timeText() const
+{
+    return fmtTime(m_snap.positionSec) + QStringLiteral(" / ") + fmtTime(m_snap.durationSec);
 }
 
 QString MusicWindow::statusText() const
@@ -307,7 +340,7 @@ void MusicWindow::rebuildLayout()
     m_artist->setText(fam.elidedText(artistLine, Qt::ElideRight, m_artist->width()));
     // 状态 + 时间 + 进度条
     m_status->setText(statusText());
-    m_time->setText(fmtTime(m_snap.positionSec) + QStringLiteral(" / ") + fmtTime(m_snap.durationSec));
+    m_time->setText(timeText());
     const int bw = m_barBg->width();
     int fw = 0;
     if (m_snap.durationSec > 0.5 && bw > 0)
