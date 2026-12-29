@@ -38,9 +38,11 @@ ASSETS=(
   "RemiliaPet_Qt6-linux-x64.deb"
   "RemiliaPet_Qt6-linux-x64.rpm"
   "RemiliaPet_Qt6-linux-x64.tar.gz"
-  "RemiliaPet_Qt6-win-arm64.zip"
+  "RemiliaPet_Qt6-win-arm64-static.zip"
   "RemiliaPet_Qt6-win-x64-static.zip"
   "RemiliaPet_Qt6-win-x64.zip"
+  "RemiliaPet_Qt6-windows-arm64-static-Setup.exe"
+  "RemiliaPet_Qt6-windows-arm64-static.exe"
   "RemiliaPet_Qt6-windows-x64-static-Setup.exe"
   "RemiliaPet_Qt6-windows-x64-static.exe"
 )
@@ -131,10 +133,12 @@ done
 rm -f .ok-* .fail-*
 [ "$fail" = "0" ] || exit 1
 
-if [ "$(head -c 2 RemiliaPet_Qt6-windows-x64-static.exe)" != "MZ" ]; then
-  echo "[error] static exe is not a PE file"
-  exit 1
-fi
+for exe in RemiliaPet_Qt6-windows-x64-static.exe RemiliaPet_Qt6-windows-arm64-static.exe; do
+  if [ "$(head -c 2 "$exe")" != "MZ" ]; then
+    echo "[error] static exe is not a PE file: $exe"
+    exit 1
+  fi
+done
 
 echo "[gitee-go] verified assets:"
 sha256sum "${ASSETS[@]}"
