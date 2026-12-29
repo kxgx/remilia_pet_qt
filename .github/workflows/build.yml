@@ -1619,12 +1619,12 @@ jobs:
   # 供分支保护规则挂载，避免逐 job 罗列。
   # ===================================================================
   ci-passed:
-    name: 全平台编译通过
+    name: 全部平台编译检查
     needs: [checks, deepsec, win-x64, mac-x64, mac-arm64, linux-x64, linux-arm64, windows-arm64, static, linux-distros, freebsd]
     if: always() && github.repository == 'kxgx/remilia_pet_qt'
     runs-on: ubuntu-latest
     steps:
-      - name: 校验所有平台结果并生成编译摘要（官方 job summary 机制）
+      - name: 校验所有平台结果并生成编译检查摘要（官方 job summary 机制）
         run: |
           FAIL=0
           for r in ${{ needs.win-x64.result }} ${{ needs.mac-x64.result }} ${{ needs.mac-arm64.result }} ${{ needs.linux-x64.result }} ${{ needs.linux-arm64.result }} ${{ needs.windows-arm64.result }} ${{ needs.static.result }} ${{ needs.linux-distros.result }} ${{ needs.freebsd.result }}; do
@@ -1644,7 +1644,7 @@ jobs:
           R_DISTRO=${{ needs.linux-distros.result }}
           R_BSD=${{ needs.freebsd.result }}
           cat >> "$GITHUB_STEP_SUMMARY" << SUMMARY_EOF
-          ## 全平台编译摘要
+          ## 全部平台编译检查
 
           | 项目 | 结果 |
           |------|------|
@@ -1664,5 +1664,5 @@ jobs:
           if [ "${{ needs.checks.outputs.code }}" != "true" ] && [ "${{ github.ref }}" != refs/tags/* ]; then
             echo "✅ 门禁通过，编译矩阵跳过（本次无代码变更）" >> "$GITHUB_STEP_SUMMARY"
           else
-            echo "✅ 全部平台编译通过" >> "$GITHUB_STEP_SUMMARY"
+            echo "✅ 全部平台编译检查通过" >> "$GITHUB_STEP_SUMMARY"
           fi
