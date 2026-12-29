@@ -528,6 +528,32 @@ jobs:
           grep -q 'autostart/remilia-pet.desktop' src/petwindow.cpp || { echo "FAIL: Linux login autostart must use XDG autostart"; exit 1; }
           grep -q 'Hidden=true' src/petwindow.cpp || { echo "FAIL: Linux autostart disable must override system entry"; exit 1; }
           awk '/^void DesktopPet::contextMenuEvent/,/^}/' src/petwindow.cpp | grep -q 'autoStartAction' || { echo "FAIL: context menu must offer login autostart"; exit 1; }
+          # 菜单分类与文案：分类子菜单；右键/托盘共用分类标题与显示/隐藏/退出/显示器常驻措辞
+          awk '/^void DesktopPet::contextMenuEvent/,/^}/' src/petwindow.cpp > /tmp/cm.txt
+          for f in /tmp/tray.txt /tmp/cm.txt; do
+            for title in '\u5916\u89C2\u4E0E\u5185\u5BB9' '\u684C\u5BA0\u63A7\u5236' '\u952E\u4F4D\u4E0E\u97F3\u4E50' '\u7CFB\u7EDF'; do
+              grep -qF "addMenu(QString::fromUtf8(\"$title\"))" "$f" || { echo "FAIL: category submenu missing: $title"; exit 1; }
+            done
+          done
+          grep -qF 'addMenu(QString::fromUtf8("\u4E92\u52A8"))' /tmp/cm.txt || { echo "FAIL: context menu must keep the interaction category"; exit 1; }
+          grep -q 'drawAction = interactMenu->addAction' /tmp/cm.txt || { echo "FAIL: interactive actions must live under the interaction submenu"; exit 1; }
+          grep -q 'keyAction = keyMusicMenu->addAction' /tmp/cm.txt || { echo "FAIL: key actions must live under the key/music submenu"; exit 1; }
+          grep -q 'screenMenu = systemMenu->addMenu' /tmp/cm.txt || { echo "FAIL: screen submenu must live under the system submenu"; exit 1; }
+          grep -q 'm_trayKeyAction = trayKeyMusicMenu->addAction' /tmp/tray.txt || { echo "FAIL: tray key actions must live under the key/music submenu"; exit 1; }
+          grep -q 'm_trayOpacityMenu = trayLookMenu->addMenu' /tmp/tray.txt || { echo "FAIL: tray opacity submenu must live under appearance/content"; exit 1; }
+          grep -q 'm_trayScreenMenu = traySystemMenu->addMenu' /tmp/tray.txt || { echo "FAIL: tray screen submenu must live under system"; exit 1; }
+          if grep -q 'addMenuSection' /tmp/cm.txt || grep -q 'addMenuSection' /tmp/tray.txt || grep -qF '\u2500\u2500 \u4E92\u52A8 \u2500\u2500' /tmp/cm.txt; then
+            echo "FAIL: old heading-style menu sections must not return"
+            exit 1
+          fi
+          grep -qF 'QMenu::item:disabled{color:#FFC0CB;}' /tmp/tray.txt || { echo "FAIL: tray menu must keep disabled-item styling"; exit 1; }
+          grep -qF '显示桌宠' /tmp/tray.txt && grep -qF '隐藏桌宠' /tmp/tray.txt || { echo "FAIL: tray menu must use 显示桌宠/隐藏桌宠 wording"; exit 1; }
+          grep -qF '退出程序' /tmp/cm.txt && grep -qF '退出程序' /tmp/tray.txt || { echo "FAIL: both menus must use 退出程序 wording"; exit 1; }
+          grep -qF '\U0001F5A5 \u663E\u793A\u5668\u5E38\u9A7B' /tmp/cm.txt && grep -qF '\U0001F5A5 \u663E\u793A\u5668\u5E38\u9A7B' /tmp/tray.txt || { echo "FAIL: both menus must use 显示器常驻 wording"; exit 1; }
+          if grep -qF '显示桌面宠物' /tmp/tray.txt || grep -qF '隐藏桌面宠物' /tmp/tray.txt || grep -qF '退出桌宠' /tmp/cm.txt || grep -qF '\u9009\u62E9\u663E\u793A\u5668\u5E38\u9A7B' /tmp/cm.txt || grep -qF '\u9009\u62E9\u663E\u793A\u5668\u5E38\u9A7B' /tmp/tray.txt; then
+            echo "FAIL: legacy menu wording must not return"
+            exit 1
+          fi
           grep -q 'ColorMatrixEffect' src/petwindow.cpp || { echo "FAIL: global color must use a window color effect for side windows"; exit 1; }
           grep -q 'applyGlobalColor' src/petwindow.cpp || { echo "FAIL: applyGlobalColor missing"; exit 1; }
           grep -q 'm_petColorCheck' src/petwindow.cpp || { echo "FAIL: appearance window must offer color-include-pet toggle"; exit 1; }
@@ -535,7 +561,7 @@ jobs:
           awk '/^void DesktopPet::saveSettings/,/^}/' src/petwindow.cpp | grep -q 'appearance/colorPet' || { echo "FAIL: saveSettings must persist appearance/colorPet"; exit 1; }
           awk '/^void DesktopPet::applyColorToWindow/,/^}/' src/petwindow.cpp | grep -q 'qobject_cast<QDialog' || { echo "FAIL: color effect must exclude dialogs"; exit 1; }
           awk '/^void DesktopPet::manualPaintFrame/,/^}/' src/petwindow.cpp | grep -q 'm_colorAffectsPet' || { echo "FAIL: pet color adjustment must be gated by m_colorAffectsPet"; exit 1; }
-          echo "OK: screen-relative position + real-time resolution tracking + tray reset + global opacity/color fallback"
+          echo "OK: screen-relative position + real-time resolution tracking + tray reset + menu grouping/wording + global opacity/color fallback"
 
       # ============================================================
       # 十二、动态资源与键位显示
@@ -549,17 +575,11 @@ jobs:
           grep -q '^int DesktopPet::numberedResourceCount' src/petwindow.cpp || { echo "FAIL: numberedResourceCount missing"; exit 1; }
           awk '/^void DesktopPet::saveSettings/,/^}/' src/petwindow.cpp | grep -q 'keyDisplayOnTop' || { echo "FAIL: saveSettings must persist keyDisplayOnTop"; exit 1; }
           awk '/^void DesktopPet::setupTrayIcon/,/^}/' src/petwindow.cpp > /tmp/tray.txt
-          KTR=$(grep -c 'u952E' /tmp/tray.txt || true)
-          if [ "$KTR" -lt 2 ]; then
-            echo "FAIL: tray menu must offer key display toggle + top mode toggle"
-            exit 1
-          fi
+          grep -qF '\u2328 \u952E\u4F4D\u663E\u793A"' /tmp/tray.txt || { echo "FAIL: tray menu must offer key display toggle"; exit 1; }
+          grep -qF '\u2328 \u952E\u4F4D\u663E\u793A\u7F6E\u9876"' /tmp/tray.txt || { echo "FAIL: tray menu must offer key display top mode toggle"; exit 1; }
           awk '/^void DesktopPet::contextMenuEvent/,/^}/' src/petwindow.cpp > /tmp/cm.txt
-          KCM=$(grep -c 'u952E' /tmp/cm.txt || true)
-          if [ "$KCM" -lt 2 ]; then
-            echo "FAIL: context menu must offer key display toggle + top mode toggle"
-            exit 1
-          fi
+          grep -qF '\u2328 \u952E\u4F4D\u663E\u793A"' /tmp/cm.txt || { echo "FAIL: context menu must offer key display toggle"; exit 1; }
+          grep -qF '\u2328 \u952E\u4F4D\u663E\u793A\u7F6E\u9876"' /tmp/cm.txt || { echo "FAIL: context menu must offer key display top mode toggle"; exit 1; }
           awk '/^void DesktopPet::saveSettings/,/^}/' src/petwindow.cpp | grep -q 'musicInfoPersistent' || { echo "FAIL: saveSettings must persist musicInfo/musicInfoPersistent"; exit 1; }
           grep -q 'm_trayMusicAction' /tmp/tray.txt || { echo "FAIL: tray menu must offer independent music info toggle"; exit 1; }
           grep -q 'm_trayMusicPersistentAction' /tmp/tray.txt || { echo "FAIL: tray menu must offer music persistent mode"; exit 1; }
@@ -572,8 +592,12 @@ jobs:
           awk '/^void DesktopPet::applyMusicInfo/,/^}/' src/petwindow.cpp | grep -q 'startMediaInfo' || { echo "FAIL: applyMusicInfo must start SMTC polling"; exit 1; }
           awk '/^void DesktopPet::pollMediaInfo/,/^}/' src/petwindow.cpp | grep -q 'm_musicPauseTimer' || { echo "FAIL: music non-persistent mode must use pause timer"; exit 1; }
           grep -q 'kMusicPauseHideMs' src/petwindow.cpp || { echo "FAIL: music pause hide timeout constant missing"; exit 1; }
+          grep -q 'kMusicPauseHideMs = 5000' src/petwindow.cpp || { echo "FAIL: music pause hide timeout must be 5s or less"; exit 1; }
+          grep -q 'timeMetrics.horizontalAdvance(timeText())' src/musicwindow.cpp || { echo "FAIL: music time label must be sized from the full time text"; exit 1; }
+          grep -q 'x0 + colW - timeW' src/musicwindow.cpp || { echo "FAIL: music time label must be right-aligned with its measured width"; exit 1; }
+          grep -q 'updateScaleAndPosition(m_scale)' src/musicwindow.cpp || { echo "FAIL: music info updates must relayout for longer time strings"; exit 1; }
           grep -q 'm_isFinishedReminding ? qMax(14, (int)(26 \* scale)) : qMax(12, (int)(22 \* scale))' src/petwindow.cpp || { echo "FAIL: TimerWindow scaling must refresh m_statusLabel with readable floor"; exit 1; }
-          echo "OK: dynamic resource counts + key/music toggles + music pause timer + status label scaling"
+          echo "OK: dynamic resource counts + key/music toggles + 5s music pause timer + full time layout + status label scaling"
 
       # ============================================================
       # 十三、动态编译流程（PR 全平台编译保障）

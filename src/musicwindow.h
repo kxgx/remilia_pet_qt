@@ -30,6 +30,7 @@ class MusicWindow : public QWidget
     private:
     void positionNearPet();
     void rebuildLayout();
+    QString timeText() const; // 当前 / 总时长
     QString statusText() const;
     QFont titleFont() const; // 与标题 QSS 一致的字体（QSS 不影响 widget->font()）
     QString scrollWindow(const QFontMetrics &fm, int offset) const;
