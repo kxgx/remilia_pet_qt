@@ -651,6 +651,10 @@ jobs:
             grep -q "github.repository == 'kxgx/remilia_pet_qt'" $f || { echo "FAIL: release jobs must require the official repository"; exit 1; }
             grep -q 'refs/tags/' $f || { echo "FAIL: release jobs must be tag-only (prevent accidental publish on PR/master push)"; exit 1; }
           done
+          grep -q 'static' /tmp/rl1.txt || { echo "FAIL: dynamic release must wait for the static matrix"; exit 1; }
+          awk '/^  release:/,/^  release-static:/' /tmp/bld.yml > /tmp/rel.txt
+          if grep -q 'RemiliaPet_Qt6-.*-static' /tmp/rel.txt; then echo "FAIL: dynamic release must not upload static assets (owned by release-static)"; exit 1; fi
+          grep -q 'RemiliaPet_Qt6-win-arm64.zip' /tmp/rel.txt || { echo "FAIL: dynamic release must publish win-arm64.zip"; exit 1; }
           echo "OK: release jobs gated by official repository + tag"
 
       # ============================================================
@@ -664,6 +668,10 @@ jobs:
             exit 1
           fi
           grep -q '^  ci-passed:' /tmp/bld.yml || { echo "FAIL: ci-passed gate job missing"; exit 1; }
+          awk '/^  ci-passed:/{f=1} f' /tmp/bld.yml > /tmp/cp.txt
+          grep -q 'for r in .*needs\.checks\.result.*needs\.deepsec\.result' /tmp/cp.txt || { echo "FAIL: ci-passed must fail when checks or deepsec fails"; exit 1; }
+          grep -q '部分平台跳过' /tmp/cp.txt || { echo "FAIL: ci-passed must label partial skips as skipped"; exit 1; }
+          grep -q 'github.ref_type' /tmp/cp.txt || { echo "FAIL: ci-passed tag detection must use github.ref_type (not [ ... refs/tags/* ])"; exit 1; }
           grep -q '检查构建是否污染仓库' /tmp/bld.yml || { echo "FAIL: repo-clean check after build missing"; exit 1; }
           echo "OK: Werror builds + ci-passed gate + repo-clean check"
 
@@ -672,7 +680,8 @@ jobs:
       # ============================================================
       - name: 51. 检查 deskflow 级平台矩阵
         run: |
-          grep -q 'windows-11-arm' /tmp/bld.yml || { echo "FAIL: windows ARM64 job missing"; exit 1; }
+          grep -q 'windows-11-arm' /tmp/bld.yml || { echo "FAIL: windows ARM64 dynamic job missing"; exit 1; }
+          grep -q 'RemiliaPet_Qt6-win-arm64\.zip' /tmp/bld.yml || { echo "FAIL: windows ARM64 dynamic zip missing"; exit 1; }
           grep -q 'vmactions/freebsd-vm' /tmp/bld.yml || { echo "FAIL: freebsd job missing"; exit 1; }
           LDM=$(awk '/^  linux-distros:/,/^    steps:/' /tmp/bld.yml | grep -c 'container:' || true)
           if [ "$LDM" -lt 15 ]; then
@@ -691,18 +700,28 @@ jobs:
           clang-format --dry-run --Werror $FILES || { echo "FAIL: code not formatted — run clang-format -i src/*.cpp src/*.h (except miniaudio.h)"; exit 1; }
           echo "OK: clang-format style clean"
 
-      - name: 53. 检查静态构建为 GitHub 托管 + 缓存 Release-only 全静态 Qt SDK
+      - name: 53. 检查静态构建为 GitHub 托管 + 缓存 x64/ARM64 全静态 Qt SDK
         run: |
           awk '/^  static:/,/^  release:/' /tmp/bld.yml > /tmp/st.txt
           grep -q 'runs-on: windows-2022' /tmp/st.txt || { echo "FAIL: static job must run on GitHub-hosted windows-2022"; exit 1; }
           if grep -q 'self-hosted' /tmp/st.txt; then echo "FAIL: static job must not use self-hosted runners"; exit 1; fi
-          grep -q 'releases/download/1.1.1-dev/qt-sdk-6.12.1-msvc2022.zip' /tmp/st.txt || { echo "FAIL: static job must restore pinned Qt SDK asset"; exit 1; }
-          grep -q '3a62beee5a9f08af39b70daf46727ba2277d2238a016b67b5d70c335f865acf5' /tmp/st.txt || { echo "FAIL: static job must verify Qt SDK SHA256"; exit 1; }
+          grep -q 'releases/download/1.1.1-dev/qt-sdk-6.12.1-msvc2022.zip' /tmp/st.txt || { echo "FAIL: static job must restore pinned Qt x64 SDK asset"; exit 1; }
+          grep -q '0270b7c45e3c39b8575c20b8ebbc971080b58a21656e7528b3c16701a40849be' /tmp/st.txt || { echo "FAIL: static job must verify Qt x64 SDK SHA256"; exit 1; }
+          grep -q 'qt-sdk-6.12.1-msvc2022-arm64.zip' /tmp/st.txt || { echo "FAIL: static job must restore pinned Qt ARM64 SDK asset"; exit 1; }
+          grep -q 'fd293b5fc9f9a9afde114cd4682ad579b5a221aa52e27956877705a80252e90a' /tmp/st.txt || { echo "FAIL: static job must verify Qt ARM64 SDK SHA256"; exit 1; }
           grep -q 'actions/cache/restore@v' /tmp/st.txt && grep -q 'actions/cache/save@v' /tmp/st.txt || { echo "FAIL: static job must restore/save the Qt SDK cache"; exit 1; }
           grep -q -- '-static -static-runtime' scripts/build-qt-static-sdk.ps1 || { echo "FAIL: Qt SDK must use -static -static-runtime (single EXE, no VC runtime DLL)"; exit 1; }
           grep -q 'DSTATIC_BUILD=ON' /tmp/st.txt || { echo "FAIL: static app build must set -DSTATIC_BUILD=ON"; exit 1; }
-          grep -q 'CMAKE_PREFIX_PATH="C:/Qt/6.12.1-static"' /tmp/st.txt || { echo "FAIL: static app build must use cached C:/Qt/6.12.1-static SDK"; exit 1; }
-          echo "OK: GitHub-hosted static job with cached Release-only static Qt SDK (single EXE, no runtime deps)"
+          grep -q 'CMAKE_PREFIX_PATH=' /tmp/st.txt || { echo "FAIL: static app build must pass CMAKE_PREFIX_PATH"; exit 1; }
+          grep -q 'arch: x64' /tmp/st.txt && grep -q 'arch: arm64' /tmp/st.txt || { echo "FAIL: static matrix must cover both x64 and ARM64"; exit 1; }
+          grep -q 'qt_prefix: C:/Qt/6.12.1-static-arm64' /tmp/st.txt || { echo "FAIL: static matrix must use the ARM64 Qt SDK prefix"; exit 1; }
+          grep -q 'cmake_arch: ARM64' /tmp/st.txt || { echo "FAIL: static ARM64 build must target the ARM64 CMake platform"; exit 1; }
+          grep -q 'QT_HOST_PATH=C:/Qt/6.12.1-static' /tmp/st.txt || { echo "FAIL: static ARM64 cross build must reuse x64 host tools"; exit 1; }
+          grep -q 'DArm64' /tmp/st.txt || { echo "FAIL: static ARM64 installer must select the ARM64 Inno Setup architecture"; exit 1; }
+          for f in RemiliaPet_Qt6-win-x64-static.zip RemiliaPet_Qt6-windows-x64-static.exe RemiliaPet_Qt6-windows-x64-static-Setup.exe RemiliaPet_Qt6-win-arm64-static.zip RemiliaPet_Qt6-windows-arm64-static.exe RemiliaPet_Qt6-windows-arm64-static-Setup.exe; do
+            grep -qF "$f" /tmp/bld.yml || { echo "FAIL: release-static missing static asset: $f"; exit 1; }
+          done
+          echo "OK: GitHub-hosted static matrix with cached x64/ARM64 static Qt SDKs (single EXE + installer, no runtime deps)"
 
       - name: 汇总
         run: echo "✅ 全部 53 项约束检查通过"
@@ -1248,10 +1267,11 @@ jobs:
           path: RemiliaPet_Qt6-linux-arm64.tar.gz
 
   # ===================================================================
-  # Windows x64 静态版 (GitHub-hosted windows-2022 + 缓存的 Release-only 静态 Qt SDK)
+  # Windows 静态版 x64 + ARM64（GitHub-hosted windows-2022 + 缓存的 Release-only 静态 Qt SDK）
+  # x64 原生构建；ARM64 用 MSVC x64→ARM64 交叉编译（moc/rcc/uic 等复用 x64 宿主 Qt SDK）
   # ===================================================================
   static:
-    name: Windows x64 静态版
+    name: Windows ${{ matrix.arch }} 静态版
     needs: [checks, deepsec]
     # 编译触发与动态 job 一致（push master / 同仓 PR / tag），fork PR 不执行；
     # 发布仍由 release-static job 的 tag 门禁控制，本 job 只编译+上传构件
@@ -1263,45 +1283,90 @@ jobs:
     defaults:
       run:
         shell: pwsh
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x64
+            cmake_arch: x64
+            qt_prefix: C:/Qt/6.12.1-static
+            qt_sdk_asset: qt-sdk-6.12.1-msvc2022.zip
+            qt_sdk_sha256: 0270b7c45e3c39b8575c20b8ebbc971080b58a21656e7528b3c16701a40849be
+            qt_cache_key: qt-static-6.12.1-msvc2022-release-v2
+          - arch: arm64
+            cmake_arch: ARM64
+            qt_prefix: C:/Qt/6.12.1-static-arm64
+            qt_sdk_asset: qt-sdk-6.12.1-msvc2022-arm64.zip
+            qt_sdk_sha256: fd293b5fc9f9a9afde114cd4682ad579b5a221aa52e27956877705a80252e90a
+            qt_cache_key: qt-static-6.12.1-msvc2022-arm64-release-v1
     steps:
       - uses: actions/checkout@v7
 
-      - name: 恢复静态 Qt SDK 缓存
-        id: qt-sdk-cache
+      - name: 恢复 x64 静态 Qt SDK 缓存（ARM64 交叉编译宿主工具）
+        if: matrix.arch == 'arm64'
+        id: qt-host-cache
         uses: actions/cache/restore@v6
         with:
           path: C:/Qt/6.12.1-static
-          key: qt-static-6.12.1-msvc2022-release-v1
+          key: qt-static-6.12.1-msvc2022-release-v2
 
-      - name: 下载预构建静态 Qt SDK（缓存未命中，GitHub Release 资产）
-        if: steps.qt-sdk-cache.outputs.cache-hit != 'true'
+      - name: 下载 x64 静态 Qt SDK（ARM64 交叉编译宿主工具，缓存未命中）
+        if: matrix.arch == 'arm64' && steps.qt-host-cache.outputs.cache-hit != 'true'
         run: |
           $zip = 'C:/qt-sdk-6.12.1-msvc2022.zip'
           $dest = 'C:/Qt/6.12.1-static'
           $url = 'https://github.com/kxgx/remilia_pet_qt/releases/download/1.1.1-dev/qt-sdk-6.12.1-msvc2022.zip'
           New-Item -ItemType Directory -Force -Path $dest | Out-Null
           curl.exe -L --fail --retry 5 --retry-all-errors --retry-delay 5 -o $zip $url
-          if ($LASTEXITCODE -ne 0) { throw "Qt static SDK download failed ($LASTEXITCODE)" }
+          if ($LASTEXITCODE -ne 0) { throw "Qt x64 host SDK download failed ($LASTEXITCODE)" }
           $actual = (Get-FileHash -Algorithm SHA256 -LiteralPath $zip).Hash.ToLowerInvariant()
-          if ($actual -ne '3a62beee5a9f08af39b70daf46727ba2277d2238a016b67b5d70c335f865acf5') { throw "Qt static SDK SHA256 mismatch: $actual" }
+          if ($actual -ne '0270b7c45e3c39b8575c20b8ebbc971080b58a21656e7528b3c16701a40849be') { throw "Qt x64 host SDK SHA256 mismatch: $actual" }
           Expand-Archive -LiteralPath $zip -DestinationPath $dest -Force
           Remove-Item -LiteralPath $zip -Force
-          if (-not (Test-Path 'C:/Qt/6.12.1-static/lib/cmake/Qt6/Qt6Config.cmake')) { throw 'Qt static SDK incomplete' }
+          if (-not (Test-Path 'C:/Qt/6.12.1-static/lib/cmake/Qt6/Qt6Config.cmake')) { throw 'Qt x64 host SDK incomplete' }
+          Write-Host 'Qt x64 host SDK restored from GitHub Release asset'
+
+      - name: 恢复静态 Qt SDK 缓存
+        id: qt-sdk-cache
+        uses: actions/cache/restore@v6
+        with:
+          path: ${{ matrix.qt_prefix }}
+          key: ${{ matrix.qt_cache_key }}
+
+      - name: 下载预构建静态 Qt SDK（缓存未命中，GitHub Release 资产）
+        if: steps.qt-sdk-cache.outputs.cache-hit != 'true'
+        run: |
+          $zip = 'C:/${{ matrix.qt_sdk_asset }}'
+          $dest = '${{ matrix.qt_prefix }}'
+          $url = 'https://github.com/kxgx/remilia_pet_qt/releases/download/1.1.1-dev/${{ matrix.qt_sdk_asset }}'
+          New-Item -ItemType Directory -Force -Path $dest | Out-Null
+          curl.exe -L --fail --retry 5 --retry-all-errors --retry-delay 5 -o $zip $url
+          if ($LASTEXITCODE -ne 0) { throw "Qt static SDK download failed ($LASTEXITCODE)" }
+          $actual = (Get-FileHash -Algorithm SHA256 -LiteralPath $zip).Hash.ToLowerInvariant()
+          if ($actual -ne '${{ matrix.qt_sdk_sha256 }}') { throw "Qt static SDK SHA256 mismatch: $actual" }
+          Expand-Archive -LiteralPath $zip -DestinationPath $dest -Force
+          Remove-Item -LiteralPath $zip -Force
+          if (-not (Test-Path '${{ matrix.qt_prefix }}/lib/cmake/Qt6/Qt6Config.cmake')) { throw 'Qt static SDK incomplete' }
           Write-Host 'Qt static SDK restored from GitHub Release asset'
 
       - name: 保存静态 Qt SDK 缓存
         if: steps.qt-sdk-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@v6
         with:
-          path: C:/Qt/6.12.1-static
-          key: qt-static-6.12.1-msvc2022-release-v1
+          path: ${{ matrix.qt_prefix }}
+          key: ${{ matrix.qt_cache_key }}
 
       - name: 配置 CMake（静态 Qt SDK）
         run: |
-          cmake -B build-static -S . -G "Visual Studio 17 2022" `
-            -DCMAKE_PREFIX_PATH="C:/Qt/6.12.1-static" `
-            -DSTATIC_BUILD=ON `
-            -DCMAKE_COMPILE_WARNING_AS_ERROR=ON
+          $cmakeArgs = @(
+            '-B', 'build-static', '-S', '.', '-G', 'Visual Studio 17 2022',
+            '-A', '${{ matrix.cmake_arch }}', '-T', 'version=14.44',
+            '-DCMAKE_PREFIX_PATH=${{ matrix.qt_prefix }}',
+            '-DSTATIC_BUILD=ON',
+            '-DCMAKE_COMPILE_WARNING_AS_ERROR=ON'
+          )
+          if ('${{ matrix.arch }}' -eq 'arm64') { $cmakeArgs += '-DQT_HOST_PATH=C:/Qt/6.12.1-static' }
+          cmake @cmakeArgs
 
       - name: 编译
         run: cmake --build build-static --config Release --parallel
@@ -1310,7 +1375,7 @@ jobs:
         run: New-Item -ItemType Directory -Force -Path dist-static
 
       - name: 复制便携版 exe
-        run: Copy-Item build-static/Release/*.exe dist-static/
+        run: Copy-Item build-static/Release/*.exe "dist-static/RemiliaPet_Qt6-windows-${{ matrix.arch }}-static.exe"
 
       - name: 编译安装器 (Inno Setup 7.1.1)
         run: |
@@ -1331,18 +1396,20 @@ jobs:
             }
           }
           $buildDir = Join-Path $env:GITHUB_WORKSPACE 'build-static\Release'
-          & $iscc "/DBuildDir=$buildDir" installer.iss
+          $innoArgs = @("/DBuildDir=$buildDir")
+          if ('${{ matrix.arch }}' -eq 'arm64') { $innoArgs += '/DArm64' }
+          & $iscc @innoArgs installer.iss
           $setupExe = Get-ChildItem -Path Output -Filter "*Setup*.exe" | Select-Object -First 1
-          Copy-Item $setupExe.FullName dist-static/RemiliaPet_Qt6-windows-x64-static-Setup.exe
-          Write-Host "Installer: $($setupExe.Name) -> dist-static/RemiliaPet_Qt6-windows-x64-static-Setup.exe"
+          Copy-Item $setupExe.FullName "dist-static/RemiliaPet_Qt6-windows-${{ matrix.arch }}-static-Setup.exe"
+          Write-Host "Installer: $($setupExe.Name) -> dist-static/RemiliaPet_Qt6-windows-${{ matrix.arch }}-static-Setup.exe"
 
       - name: 打包 zip
-        run: Compress-Archive -Path dist-static/* -DestinationPath dist-static/RemiliaPet_Qt6-win-x64-static.zip
+        run: Compress-Archive -Path dist-static/* -DestinationPath dist-static/RemiliaPet_Qt6-win-${{ matrix.arch }}-static.zip
 
       - name: 上传构件
         uses: actions/upload-artifact@v7
         with:
-          name: RemiliaPet_Qt6-win-x64-static
+          name: RemiliaPet_Qt6-win-${{ matrix.arch }}-static
           path: dist-static/
 
   # ===================================================================
@@ -1350,7 +1417,7 @@ jobs:
   # ===================================================================
   release:
     name: 发布动态版
-    needs: [win-x64, windows-arm64, mac-x64, mac-arm64, linux-x64, linux-arm64]
+    needs: [win-x64, windows-arm64, mac-x64, mac-arm64, linux-x64, linux-arm64, static]
     # 发布门禁：仅官方仓库的 tag 触发，PR/master push 一律不发布（防误发布）
     if: github.repository == 'kxgx/remilia_pet_qt' && startsWith(github.ref, 'refs/tags/v') && !contains(github.ref_name, '-')
     runs-on: ubuntu-latest
@@ -1370,6 +1437,8 @@ jobs:
       - name: 生成校验和与变更摘要（deskflow 同款）
         run: |
           echo "Build: ${{ github.ref_name }}" > sums.txt
+          # Download includes static artifacts so sums.txt covers all 16 binaries;
+          # only dynamic files are uploaded here, static six are owned by release-static.
           sha256sum RemiliaPet_Qt6-* >> sums.txt
           CHANGES=$(git log --abbrev=8 --abbrev-commit --pretty=format:" - %s(%h) by %an" -15)
           { echo "## 最近变更:"; echo "$CHANGES"; } > changelog.txt
@@ -1377,7 +1446,16 @@ jobs:
         uses: softprops/action-gh-release@v3
         with:
           files: |
-            RemiliaPet_Qt6-*
+            RemiliaPet_Qt6-win-x64.zip
+            RemiliaPet_Qt6-win-arm64.zip
+            RemiliaPet_Qt6-mac-x64.dmg
+            RemiliaPet_Qt6-mac-arm64.dmg
+            RemiliaPet_Qt6-linux-x64.deb
+            RemiliaPet_Qt6-linux-x64.rpm
+            RemiliaPet_Qt6-linux-x64.tar.gz
+            RemiliaPet_Qt6-linux-arm64.deb
+            RemiliaPet_Qt6-linux-arm64.rpm
+            RemiliaPet_Qt6-linux-arm64.tar.gz
             sums.txt
             changelog.txt
           body_path: .github/release-notes/v1.0.15.md
@@ -1401,16 +1479,10 @@ jobs:
       - uses: actions/checkout@v7
       - uses: actions/download-artifact@v8
         with:
-          name: RemiliaPet_Qt6-win-x64-static
-      - name: 解压并重命名
-        run: |
-          unzip -q RemiliaPet_Qt6-win-x64-static.zip -d release/
-          PORTABLE=$(find release/ -name "*.exe" ! -name "*Setup*" | head -1)
-          echo "Found portable: $PORTABLE"
-          mv "$PORTABLE" RemiliaPet_Qt6-windows-x64-static.exe
-          SETUP=$(find release/ -name "*Setup*.exe" | head -1)
-          echo "Found setup: $SETUP"
-          cp "$SETUP" RemiliaPet_Qt6-windows-x64-static-Setup.exe
+          pattern: RemiliaPet_Qt6-win-*-static
+          merge-multiple: true
+      - name: 列出构件
+        run: ls -la
       - name: 创建 GitHub Release (静态版)
         uses: softprops/action-gh-release@v3
         with:
@@ -1418,11 +1490,17 @@ jobs:
             RemiliaPet_Qt6-win-x64-static.zip
             RemiliaPet_Qt6-windows-x64-static.exe
             RemiliaPet_Qt6-windows-x64-static-Setup.exe
+            RemiliaPet_Qt6-win-arm64-static.zip
+            RemiliaPet_Qt6-windows-arm64-static.exe
+            RemiliaPet_Qt6-windows-arm64-static-Setup.exe
           body_path: .github/release-notes/v1.0.15.md
           draft: false
           prerelease: false
           make_latest: false
 
+  # ===================================================================
+  # Windows ARM64 动态版（保留：与 ARM64 静态版并行发布）
+  # ===================================================================
   windows-arm64:
     name: Windows ARM64
     needs: [checks, deepsec]
@@ -1545,23 +1623,29 @@ jobs:
   # 供分支保护规则挂载，避免逐 job 罗列。
   # ===================================================================
   ci-passed:
-    name: 全平台编译检查与摘要
-    needs: [checks, deepsec, win-x64, mac-x64, mac-arm64, linux-x64, linux-arm64, windows-arm64, linux-distros, freebsd]
+    name: 全部平台编译检查
+    needs: [checks, deepsec, win-x64, mac-x64, mac-arm64, linux-x64, linux-arm64, windows-arm64, static, linux-distros, freebsd]
     if: always() && github.repository == 'kxgx/remilia_pet_qt'
     runs-on: ubuntu-latest
     steps:
-      - name: 校验所有平台结果并生成编译摘要（官方 job summary 机制）
+      - name: 校验所有平台结果并生成编译检查摘要（官方 job summary 机制）
         run: |
           FAIL=0
-          for r in ${{ needs.win-x64.result }} ${{ needs.mac-x64.result }} ${{ needs.mac-arm64.result }} ${{ needs.linux-x64.result }} ${{ needs.linux-arm64.result }} ${{ needs.windows-arm64.result }} ${{ needs.linux-distros.result }} ${{ needs.freebsd.result }}; do
+          SKIPPED=0
+          for r in ${{ needs.checks.result }} ${{ needs.deepsec.result }}; do
+            if [ "$r" != "success" ]; then FAIL=1; fi
+          done
+          for r in ${{ needs.win-x64.result }} ${{ needs.mac-x64.result }} ${{ needs.mac-arm64.result }} ${{ needs.linux-x64.result }} ${{ needs.linux-arm64.result }} ${{ needs.windows-arm64.result }} ${{ needs.static.result }} ${{ needs.linux-distros.result }} ${{ needs.freebsd.result }}; do
+            if [ "$r" = "skipped" ]; then SKIPPED=1; fi
             if [ "$r" != "success" ] && [ "$r" != "skipped" ]; then FAIL=1; fi
           done
           # 结果码转中文显示（通过/跳过/失败）
-          disp() { case "$1" in success) echo "✅ 通过";; skipped) echo "跳过";; failure) echo "❌ 失败";; *) echo "$1";; esac; }
+          disp() { case "$1" in success) echo "✅ 通过";; skipped) echo "跳过";; *) echo "❌ 失败";; esac; }
           R_CHECKS=${{ needs.checks.result }}
           R_DEEPSEC=${{ needs.deepsec.result }}
           R_WINX64=${{ needs.win-x64.result }}
           R_WINARM=${{ needs.windows-arm64.result }}
+          R_STATIC=${{ needs.static.result }}
           R_MACX64=${{ needs.mac-x64.result }}
           R_MACARM=${{ needs.mac-arm64.result }}
           R_LINX64=${{ needs.linux-x64.result }}
@@ -1569,14 +1653,15 @@ jobs:
           R_DISTRO=${{ needs.linux-distros.result }}
           R_BSD=${{ needs.freebsd.result }}
           cat >> "$GITHUB_STEP_SUMMARY" << SUMMARY_EOF
-          ## 全平台编译摘要
+          ## 全部平台编译检查
 
           | 项目 | 结果 |
           |------|------|
           | 53 项约束检查 | $(disp "$R_CHECKS") |
           | DeepSec 漏洞审查 | $(disp "$R_DEEPSEC") |
           | Windows x64 | $(disp "$R_WINX64") |
-          | Windows ARM64 | $(disp "$R_WINARM") |
+          | Windows ARM64（动态） | $(disp "$R_WINARM") |
+          | Windows 静态版 (x64 / ARM64) | $(disp "$R_STATIC") |
           | macOS x64 (Intel) | $(disp "$R_MACX64") |
           | macOS ARM64 | $(disp "$R_MACARM") |
           | Linux x64 | $(disp "$R_LINX64") |
@@ -1585,8 +1670,10 @@ jobs:
           | FreeBSD | $(disp "$R_BSD") |
           SUMMARY_EOF
           if [ "$FAIL" = "1" ]; then echo "❌ 存在失败平台" >> "$GITHUB_STEP_SUMMARY"; exit 1; fi
-          if [ "${{ needs.checks.outputs.code }}" != "true" ] && [ "${{ github.ref }}" != refs/tags/* ]; then
+          if [ "${{ needs.checks.outputs.code }}" != "true" ] && [ "${{ github.ref_type }}" != "tag" ]; then
             echo "✅ 门禁通过，编译矩阵跳过（本次无代码变更）" >> "$GITHUB_STEP_SUMMARY"
+          elif [ "$SKIPPED" = "1" ]; then
+            echo "⏭ 部分平台跳过" >> "$GITHUB_STEP_SUMMARY"
           else
             echo "✅ 全部平台编译通过" >> "$GITHUB_STEP_SUMMARY"
           fi

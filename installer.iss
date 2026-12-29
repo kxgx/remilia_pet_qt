@@ -1,6 +1,7 @@
 ; Inno Setup 安装脚本 — 蕾米埃尔桌宠
 ; 用法: iscc installer.iss
 ; CI 用法: iscc /DBuildDir="<repo>\build-static\Release" installer.iss
+;          iscc /DBuildDir="<repo>\build-static-arm64\Release" /DArm64 installer.iss
 
 #ifndef BuildDir
 #define BuildDir "build-static\Release"
@@ -25,6 +26,15 @@ SolidCompression=yes
 UninstallDisplayIcon={app}\{#MyAppExeName}
 PrivilegesRequired=lowest
 WizardStyle=modern
+; 架构安装包：ARM64 静态版仅允许在 ARM64 Windows 上安装；x64 静态版仅允许
+; x64 兼容（含 ARM64 Windows 11 的 x64 模拟）且排除 ARM64，避免与 ARM64 包混装。
+#ifdef Arm64
+ArchitecturesAllowed=arm64
+ArchitecturesInstallIn64BitMode=arm64
+#else
+ArchitecturesAllowed=x64compatible and not arm64
+ArchitecturesInstallIn64BitMode=x64compatible
+#endif
 
 [Languages]
 Name: "chinese"; MessagesFile: "compiler:Languages\ChineseSimplified.isl"
