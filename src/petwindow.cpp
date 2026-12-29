@@ -63,8 +63,9 @@
 // 键位显示钩子回调的桌宠实例（构造函数中赋值，声明须在构造函数之前）
 static DesktopPet *s_keyPet = nullptr;
 
-// 非常驻音乐信息：暂停后最多保留 5 秒，超时隐藏；恢复播放时重新显示
-static constexpr int kMusicPauseHideMs = 5000;
+// 非常驻音乐信息：暂停后停留 2.5 秒再隐藏；叠加后端/UI 各 800ms 轮询后，
+// 从用户暂停到隐藏最坏约 4.1 秒，满足 5 秒内隐藏；恢复播放时重新显示。
+static constexpr int kMusicPauseHideMs = 2500;
 
 static QString screenKey(QScreen *screen)
 {
@@ -1371,6 +1372,7 @@ DesktopPet::DesktopPet(QWidget *parent) : QLabel(parent)
 
     m_musicPauseTimer = new QTimer(this);
     m_musicPauseTimer->setSingleShot(true);
+    m_musicPauseTimer->setTimerType(Qt::PreciseTimer);
     m_musicPauseTimer->setInterval(kMusicPauseHideMs);
     connect(m_musicPauseTimer, &QTimer::timeout, this, [this]()
             {
@@ -1869,17 +1871,20 @@ void DesktopPet::contextMenuEvent(QContextMenuEvent *)
 {
     QMenu menu(this);
     refreshAutoStartState();
-    int fs = qMax(9, (int)(15 * m_scale));
-    int pv = qMax(4, (int)(8 * m_scale));
-    int ph = qMax(12, (int)(24 * m_scale));
-    int mv = qMax(1, (int)(3 * m_scale));
-    int mh = qMax(3, (int)(6 * m_scale));
-    int br = qMax(5, (int)(10 * m_scale));
-    int ibr = qMax(2, (int)(5 * m_scale));
-    int mp = qMax(2, (int)(6 * m_scale));
-    int bw = qMax(1, (int)(2 * m_scale));
-    int smv = qMax(2, (int)(5 * m_scale));
-    int smh = qMax(5, (int)(10 * m_scale));
+    // 菜单字号/间距随桌宠缩放，但倍率封顶 1.5：高缩放时顶层菜单仍保持紧凑，
+    // 避免在 768p/900p 等屏幕上被 Qt 拆成多列。
+    const float menuScale = qMin(m_scale, 1.5f);
+    int fs = qMax(9, (int)(15 * menuScale));
+    int pv = qMax(4, (int)(8 * menuScale));
+    int ph = qMax(12, (int)(24 * menuScale));
+    int mv = qMax(1, (int)(3 * menuScale));
+    int mh = qMax(3, (int)(6 * menuScale));
+    int br = qMax(5, (int)(10 * menuScale));
+    int ibr = qMax(2, (int)(5 * menuScale));
+    int mp = qMax(2, (int)(6 * menuScale));
+    int bw = qMax(1, (int)(2 * menuScale));
+    int smv = qMax(2, (int)(5 * menuScale));
+    int smh = qMax(5, (int)(10 * menuScale));
     menu.setStyleSheet(menuStylesheet(fs, pv, ph, mv, mh, br, ibr, mp, bw, smv, smh));
 
     QMenu *interactMenu = menu.addMenu(QString::fromUtf8("\u4E92\u52A8"));
@@ -1904,7 +1909,7 @@ void DesktopPet::contextMenuEvent(QContextMenuEvent *)
     fontMenu->addSeparator();
     QWidgetAction *fontListAction = new QWidgetAction(fontMenu);
     QListWidget *fontList = new QListWidget();
-    fontList->setMaximumHeight(qMax(150, (int)(350 * m_scale)));
+    fontList->setMaximumHeight(qMax(150, (int)(350 * menuScale)));
     fontList->setVerticalScrollBarPolicy(Qt::ScrollBarAsNeeded);
     fontList->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
     fontList->setStyleSheet(
@@ -1994,8 +1999,8 @@ void DesktopPet::contextMenuEvent(QContextMenuEvent *)
     QWidgetAction *sizeSliderAction = new QWidgetAction(sizeSubMenu);
     QWidget *sizeWidget = new QWidget();
     QHBoxLayout *sizeLayout = new QHBoxLayout(sizeWidget);
-    int sm = qMax(2, (int)(6 * m_scale));
-    sizeLayout->setContentsMargins(qMax(4, (int)(8 * m_scale)), 2, qMax(4, (int)(8 * m_scale)), 2);
+    int sm = qMax(2, (int)(6 * menuScale));
+    sizeLayout->setContentsMargins(qMax(4, (int)(8 * menuScale)), 2, qMax(4, (int)(8 * menuScale)), 2);
     sizeLayout->setSpacing(sm);
     QSlider *sizeSlider = new QSlider(Qt::Horizontal);
     sizeSlider->setRange(8, 36);
@@ -2853,7 +2858,8 @@ void DesktopPet::pollGamepadState()
 // 音乐信息轮询（800ms）：
 // - 无媒体会话/标题为空：立即隐藏；
 // - 播放中或常驻模式：显示并清除暂停倒计时；
-// - 非常驻（默认）：暂停后最多保留 5 秒，超时隐藏；恢复播放即重新显示。
+// - 非常驻（默认）：暂停后最多保留 2.5 秒，超时隐藏；叠加两级 800ms 轮询，
+//   最坏约 4.1 秒内隐藏（严格 ≤5 秒）；恢复播放后重新显示。
 void DesktopPet::pollMediaInfo()
 {
     if (!m_musicInfoEnabled)
@@ -2871,6 +2877,13 @@ void DesktopPet::pollMediaInfo()
     if (!m_musicWindow)
         m_musicWindow = new MusicWindow(this, m_scale, m_stayOnTop);
     auto *w = static_cast<MusicWindow *>(m_musicWindow.data());
+    if (!snap.isPlaying && !m_musicInfoPersistent && m_musicPauseExpired)
+    {
+        // 超时隐藏期间不做布局/更新；恢复播放或切常驻后再刷新并显示
+        if (w->isVisible())
+            w->hide();
+        return;
+    }
     w->updateInfo(snap);
     if (snap.isPlaying || m_musicInfoPersistent)
     {
@@ -2878,16 +2891,9 @@ void DesktopPet::pollMediaInfo()
             m_musicPauseTimer->stop();
         m_musicPauseExpired = false;
     }
-    else
+    else if (m_musicPauseTimer && !m_musicPauseTimer->isActive())
     {
-        if (m_musicPauseExpired)
-        {
-            if (w->isVisible())
-                w->hide();
-            return;
-        }
-        if (m_musicPauseTimer && !m_musicPauseTimer->isActive())
-            m_musicPauseTimer->start();
+        m_musicPauseTimer->start();
     }
     if (!w->isVisible())
     {

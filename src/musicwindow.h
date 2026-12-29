@@ -39,6 +39,8 @@ class MusicWindow : public QWidget
     DesktopPet *m_pet;
     float m_scale;
     MediaInfoSnapshot m_snap;
+    QString m_layoutTime;   // 上次几何布局时的时间文本
+    QString m_layoutStatus; // 上次几何布局时的状态文本
     qint64 m_coverCacheKey = 0;
     QLabel *m_cover = nullptr;
     QLabel *m_title = nullptr;

@@ -59,8 +59,14 @@ MusicWindow::MusicWindow(DesktopPet *pet, float scale, bool stayOnTop)
 void MusicWindow::updateInfo(const MediaInfoSnapshot &snap)
 {
     m_snap = snap;
-    // 时间文本可能变长（如出现小时位）：随快照重算几何，必要时扩宽窗口；
-    // 内部同时 rebuildLayout() 与 positionNearPet()（隐藏→显示期间宠物可能移动过）。
+    // 仅在时间/状态文本变化时重算几何（如出现小时位、状态宽度变化），
+    // 其余 800ms 快照刷新只重建内容并重贴靠，避免每次轮询都重设窗口几何与样式。
+    if (timeText() == m_layoutTime && statusText() == m_layoutStatus)
+    {
+        rebuildLayout();
+        positionNearPet();
+        return;
+    }
     updateScaleAndPosition(m_scale);
 }
 
@@ -88,6 +94,7 @@ void MusicWindow::updateScaleAndPosition(float scale)
     const int statusW = qMax(statusMetrics.horizontalAdvance(QString::fromUtf8("\u64AD\u653E\u4E2D")),
                              statusMetrics.horizontalAdvance(QString::fromUtf8("\u5DF2\u6682\u505C"))) +
                         4;
+    const int labelH = qMax(statusFs + 6, statusMetrics.height() + 2);
     const int w = qMax(baseW, x0 + statusW + 8 + timeW + rightMargin);
     const int colW = w - x0 - rightMargin;
     const int oldCoverSide = m_cover->height();
@@ -97,19 +104,21 @@ void MusicWindow::updateScaleAndPosition(float scale)
     m_title->setStyleSheet(QString("color:#FF8DA1;font-weight:bold;font-size:%1px;background:transparent;").arg(titleFs));
     m_artist->setGeometry(x0, 8 + titleFs + 8, colW, artistFs + 6);
     m_artist->setStyleSheet(QString("color:#E8E8E8;font-size:%1px;background:transparent;").arg(artistFs));
-    // 状态行基准 y=h-38（h=84 最小高度与 scale=1 时），底部与进度条（h-18）留 2px 以上间距；
-    // 大缩放时 statusFs 增大，按增量上移，避免固定偏移压到进度条或超出窗口底边
-    const int statusY = h - 38 - qMax(0, statusFs - 12);
-    m_status->setGeometry(x0, statusY, statusW, statusFs + 6);
+    // 状态/时间标签高度按字体行高取足（高缩放时 statusFs+6 可能小于实际行高），
+    // 状态行底部与进度条（h-18）固定留 2px，避免高缩放/换字体时裁切字形。
+    const int statusY = h - 18 - 2 - labelH;
+    m_status->setGeometry(x0, statusY, statusW, labelH);
     m_status->setAlignment(Qt::AlignLeft | Qt::AlignVCenter);
     m_status->setStyleSheet(QString("color:#FF8DA1;font-weight:bold;font-size:%1px;background:transparent;").arg(statusFs));
-    m_time->setGeometry(x0 + colW - timeW, statusY, timeW, statusFs + 6);
+    m_time->setGeometry(x0 + colW - timeW, statusY, timeW, labelH);
     m_time->setStyleSheet(QString("color:#9A9A9A;font-size:%1px;background:transparent;").arg(statusFs));
     m_time->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
     m_barBg->setGeometry(x0, h - 18, colW, 8);
     m_barBg->setStyleSheet("background:#3A3A3A;border-radius:4px;");
     if (cover != oldCoverSide)
         m_coverCacheKey = -1; // 封面尺寸变化：强制重缩放封面
+    m_layoutTime = timeText();
+    m_layoutStatus = statusText();
     rebuildLayout();
     positionNearPet();
 }

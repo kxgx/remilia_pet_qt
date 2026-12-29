@@ -542,6 +542,7 @@ jobs:
           grep -q 'm_trayKeyAction = trayKeyMusicMenu->addAction' /tmp/tray.txt || { echo "FAIL: tray key actions must live under the key/music submenu"; exit 1; }
           grep -q 'm_trayOpacityMenu = trayLookMenu->addMenu' /tmp/tray.txt || { echo "FAIL: tray opacity submenu must live under appearance/content"; exit 1; }
           grep -q 'm_trayScreenMenu = traySystemMenu->addMenu' /tmp/tray.txt || { echo "FAIL: tray screen submenu must live under system"; exit 1; }
+          grep -q 'const float menuScale = qMin(m_scale, 1.5f);' /tmp/cm.txt || { echo "FAIL: context menu scale must be capped at 1.5 to stay compact"; exit 1; }
           if grep -q 'addMenuSection' /tmp/cm.txt || grep -q 'addMenuSection' /tmp/tray.txt || grep -qF '\u2500\u2500 \u4E92\u52A8 \u2500\u2500' /tmp/cm.txt; then
             echo "FAIL: old heading-style menu sections must not return"
             exit 1
@@ -592,12 +593,16 @@ jobs:
           awk '/^void DesktopPet::applyMusicInfo/,/^}/' src/petwindow.cpp | grep -q 'startMediaInfo' || { echo "FAIL: applyMusicInfo must start SMTC polling"; exit 1; }
           awk '/^void DesktopPet::pollMediaInfo/,/^}/' src/petwindow.cpp | grep -q 'm_musicPauseTimer' || { echo "FAIL: music non-persistent mode must use pause timer"; exit 1; }
           grep -q 'kMusicPauseHideMs' src/petwindow.cpp || { echo "FAIL: music pause hide timeout constant missing"; exit 1; }
-          grep -q 'kMusicPauseHideMs = 5000' src/petwindow.cpp || { echo "FAIL: music pause hide timeout must be 5s or less"; exit 1; }
+          grep -q 'kMusicPauseHideMs = 2500' src/petwindow.cpp || { echo "FAIL: music pause linger must be 2.5s so pause->hide stays within 5s after polling"; exit 1; }
+          grep -q 'm_musicPauseTimer->setTimerType(Qt::PreciseTimer)' src/petwindow.cpp || { echo "FAIL: music pause timer must use Qt::PreciseTimer"; exit 1; }
           grep -q 'timeMetrics.horizontalAdvance(timeText())' src/musicwindow.cpp || { echo "FAIL: music time label must be sized from the full time text"; exit 1; }
           grep -q 'x0 + colW - timeW' src/musicwindow.cpp || { echo "FAIL: music time label must be right-aligned with its measured width"; exit 1; }
           grep -q 'updateScaleAndPosition(m_scale)' src/musicwindow.cpp || { echo "FAIL: music info updates must relayout for longer time strings"; exit 1; }
+          grep -q 'statusMetrics.height() + 2' src/musicwindow.cpp || { echo "FAIL: music status/time row height must cover the font line height"; exit 1; }
+          grep -q 'h - 18 - 2 - labelH' src/musicwindow.cpp || { echo "FAIL: music status row must keep 2px above the progress bar"; exit 1; }
+          grep -q 'timeText() == m_layoutTime' src/musicwindow.cpp || { echo "FAIL: music geometry must only be recomputed when time/status text changes"; exit 1; }
           grep -q 'm_isFinishedReminding ? qMax(14, (int)(26 \* scale)) : qMax(12, (int)(22 \* scale))' src/petwindow.cpp || { echo "FAIL: TimerWindow scaling must refresh m_statusLabel with readable floor"; exit 1; }
-          echo "OK: dynamic resource counts + key/music toggles + 5s music pause timer + full time layout + status label scaling"
+          echo "OK: dynamic resource counts + key/music toggles + pause->hide budget <=5s + full time layout + status label scaling"
 
       # ============================================================
       # 十三、动态编译流程（PR 全平台编译保障）
