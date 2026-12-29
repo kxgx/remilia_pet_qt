@@ -3,6 +3,7 @@
 // 逻辑布局 360×132（scale=1），随宠物缩放整体缩放；贴靠宠物左侧。
 #include "musicwindow.h"
 #include "petwindow.h"
+#include "windowbounds.h"
 #include "inappfiledialog.h" // PINK
 
 #include <QPainter>
@@ -67,11 +68,14 @@ void MusicWindow::updateInfo(const MediaInfoSnapshot &snap)
         positionNearPet();
         return;
     }
-    updateScaleAndPosition(m_scale);
+    updateScaleAndPosition(m_requestedScale);
 }
 
 void MusicWindow::updateScaleAndPosition(float scale)
 {
+    m_requestedScale = scale;
+    const QRect avail = WindowBounds::availableFor(m_pet->geometry(), m_pet);
+    scale = WindowBounds::fitScale(scale, static_cast<float>(kWinW), static_cast<float>(kWinH), avail);
     m_scale = scale;
     const int baseW = qMax(200, static_cast<int>(kWinW * scale));
     const int h = qMax(84, static_cast<int>(kWinH * scale));
@@ -145,8 +149,7 @@ void MusicWindow::positionNearPet()
     if (!m_pet)
         return;
     const QRect pr = m_pet->geometry();
-    QScreen *sc = QGuiApplication::screenAt(pr.center());
-    const QRect avail = sc ? sc->availableGeometry() : QRect();
+    const QRect avail = WindowBounds::availableFor(pr, m_pet);
 
     // 已占位窗口（键盘气泡/手柄窗），避免互相遮挡
     auto visRect = [this](const QPointer<QWidget> &win) -> QRect
@@ -212,8 +215,8 @@ void MusicWindow::positionNearPet()
     // 5) 全部槽位不可用：屏幕可用区内钳位
     if (avail.isValid())
     {
-        const int x = qBound(avail.left(), cand.x(), avail.left() + avail.width() - width());
-        const int y = qBound(avail.top(), cand.y(), avail.top() + avail.height() - height());
+        const int x = qBound(avail.left(), cand.x(), qMax(avail.left(), avail.left() + avail.width() - width()));
+        const int y = qBound(avail.top(), cand.y(), qMax(avail.top(), avail.top() + avail.height() - height()));
         move(x, y);
     }
     else

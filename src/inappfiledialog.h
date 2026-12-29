@@ -98,6 +98,6 @@ class InAppFileDialog : public QDialog
     QStringList m_forwardStack;
 };
 
-void openDirInFM(const QString &dirPath, std::function<void()> onFilesChanged = nullptr);
+void openDirInFM(const QString &dirPath, std::function<void()> onFilesChanged = nullptr, QWidget *owner = nullptr);
 
 #endif // INAPPFILEDIALOG_H

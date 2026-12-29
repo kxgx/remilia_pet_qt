@@ -3,6 +3,7 @@
 // refreshAllRows() 在外部文件变更后同步各行的替换状态。
 #include "resourcewindow.h"
 #include "petwindow.h"
+#include "windowbounds.h"
 #include "inappfiledialog.h"
 
 #include <QApplication>
@@ -36,9 +37,16 @@ ResourceWindow::ResourceWindow(DesktopPet *pet, float scale)
 
 void ResourceWindow::updateScaleAndPosition(float scale)
 {
+    const QRect avail = WindowBounds::availableFor(m_pet->geometry(), m_pet);
+    scale = WindowBounds::fitScale(scale, 520.0f, 380.0f, avail);
     m_scale = scale;
     int sw = qMax(360, (int)(520 * scale));
     int sh = qMax(280, (int)(380 * scale));
+    if (avail.isValid())
+    {
+        sw = qMin(sw, qMax(1, avail.width() - 32));
+        sh = qMin(sh, qMax(1, avail.height() - 32));
+    }
     setFixedSize(sw, sh);
     int pad = 6;
     int mlr = qMax(8, (int)(12 * scale)), mtb = qMax(6, (int)(9 * scale));
@@ -90,6 +98,16 @@ void ResourceWindow::updateScaleAndPosition(float scale)
             ob->setFixedWidth(odW);
         if (auto *db = qobject_cast<QPushButton *>(rowLay->itemAt(4)->widget()))
             db->setFixedWidth(odW);
+        // 有效布局倍率可能因屏幕边界低于创建时的 m_scale；行宽随子控件重算并回写
+        // item sizeHint，避免沿用旧尺寸导致按钮超出视口、内容被横向裁切。
+        rowLay->activate();
+        if (QListWidgetItem *it = m_resList->item(i))
+        {
+            // QListWidget::item 的 QSS padding:2px 会从 itemWidget 高度扣除 4px；
+            // 补回高度，避免 1.0 缩放时按钮/标签文字最后一行被竖向裁切。
+            const QSize rowHint = row->sizeHint() + QSize(0, 4);
+            it->setSizeHint(rowHint);
+        }
     }
     if (m_hintLabel)
         m_hintLabel->setStyleSheet(QString("color:#888;font-size:%1px;padding:2px 4px;").arg(qMax(8, (int)(10 * scale))));
@@ -317,7 +335,7 @@ void ResourceWindow::initUi()
         ob->setCursor(Qt::PointingHandCursor);
         ob->setFixedWidth(qMax(28, (int)(38 * m_scale)));
         connect(ob, &QPushButton::clicked, this, [this, sd]()
-                { QString p = m_pet->m_resourceDir + sd; QDir().mkpath(p); openDirInFM(p, [this] { m_pet->scheduleResourceReload(); }); });
+                { QString p = m_pet->m_resourceDir + sd; QDir().mkpath(p); openDirInFM(p, [this] { m_pet->scheduleResourceReload(); }, this); });
 
         // Delete button
         QPushButton *db = new QPushButton(QString::fromUtf8("\u5220\u9664"));
@@ -440,7 +458,8 @@ void ResourceWindow::onOpenAll()
     for (const QString &sd : subDirs)
         d.mkpath(sd);
     openDirInFM(dir, [this]
-                { m_pet->scheduleResourceReload(); });
+                { m_pet->scheduleResourceReload(); },
+                this);
 }
 
 void ResourceWindow::closeResourceWindow()
@@ -454,6 +473,7 @@ void ResourceWindow::positionNearPet()
     if (m_pet)
     {
         QRect pr = m_pet->geometry();
-        move(pr.x() + pr.width() + 10, pr.y() + (pr.height() - height()) / 2);
+        const QRect avail = WindowBounds::availableFor(pr, m_pet);
+        move(WindowBounds::beside(size(), pr, avail));
     }
 }

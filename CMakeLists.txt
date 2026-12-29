@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.16)
-project(RemiliaPet VERSION 1.0.14 LANGUAGES CXX)
+project(RemiliaPet VERSION 1.0.15 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -64,6 +64,7 @@ set(SOURCES
     src/gamepadwindow.h
     src/musicwindow.cpp
     src/musicwindow.h
+    src/windowbounds.h
     src/gamepad.h
     src/mediainfo.h
     src/keyhook.h

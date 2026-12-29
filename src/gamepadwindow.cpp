@@ -3,6 +3,7 @@
 // GamepadKeyWindow：独立文字气泡（粉色圆角边框），贴手柄图左侧同行、底部对齐，列出按下键名。
 #include "gamepadwindow.h"
 #include "petwindow.h"
+#include "windowbounds.h"
 #include "inappfiledialog.h" // PINK
 
 #include <QPainter>
@@ -162,10 +163,18 @@ void GamepadWindow::showState(const GamepadState &state)
 
 void GamepadWindow::updateScaleAndPosition(float scale)
 {
+    const QRect avail = WindowBounds::availableFor(m_pet->geometry(), m_pet);
+    scale = WindowBounds::fitScale(scale, kPadW + 16.0f, kPadH + 16.0f, avail);
     m_scale = scale;
     const int padW = qMax(60, static_cast<int>(kPadW * scale));
     const int padH = qMax(40, static_cast<int>(kPadH * scale));
-    setFixedSize(padW + 16, padH + 16);
+    int w = padW + 16, h = padH + 16;
+    if (avail.isValid())
+    {
+        w = qMin(w, qMax(1, avail.width() - 32));
+        h = qMin(h, qMax(1, avail.height() - 32));
+    }
+    setFixedSize(w, h);
     positionNearPet();
 }
 
@@ -174,8 +183,7 @@ void GamepadWindow::positionNearPet()
     if (!m_pet)
         return;
     const QRect pr = m_pet->geometry();
-    QScreen *sc = QGuiApplication::screenAt(pr.center());
-    const QRect avail = sc ? sc->availableGeometry() : QRect();
+    const QRect avail = WindowBounds::availableFor(pr, m_pet);
     int keyW = 0;
     if (QWidget *kw = m_pet->m_keyWindow.data())
     {
@@ -208,8 +216,8 @@ void GamepadWindow::positionNearPet()
         cand = QRect(pr.x() + (pr.width() - width()) / 2, pr.y() + pr.height() + 10, width(), height());
     if (!inAvail(cand) && avail.isValid())
     {
-        cand.moveTo(qBound(avail.left(), cand.x(), avail.left() + avail.width() - width()),
-                    qBound(avail.top(), cand.y(), avail.top() + avail.height() - height()));
+        cand.moveTo(qBound(avail.left(), cand.x(), qMax(avail.left(), avail.left() + avail.width() - width())),
+                    qBound(avail.top(), cand.y(), qMax(avail.top(), avail.top() + avail.height() - height())));
     }
     move(cand.topLeft());
 }
@@ -400,11 +408,9 @@ void GamepadKeyWindow::relayoutLabel()
     int availW = 0;
     if (m_pet)
     {
-        QScreen *sc = m_pet->screen();
-        if (!sc)
-            sc = QGuiApplication::primaryScreen();
-        if (sc)
-            availW = sc->availableGeometry().width() - 48;
+        const QRect avail = WindowBounds::availableFor(m_pet->geometry(), m_pet);
+        if (avail.isValid())
+            availW = avail.width() - 48;
     }
     const int maxW = qMax(minW, availW > 0 ? availW : static_cast<int>(600 * m_scale));
     const int labelW = qBound(minW, fm.horizontalAdvance(m_text) + 20, maxW);
@@ -420,8 +426,7 @@ void GamepadKeyWindow::positionNearPet()
     if (!m_pet)
         return;
     const QRect pr = m_pet->geometry();
-    QScreen *sc = QGuiApplication::screenAt(pr.center());
-    const QRect avail = sc ? sc->availableGeometry() : QRect();
+    const QRect avail = WindowBounds::availableFor(pr, m_pet);
     QRect padRect;
     if (QWidget *pw = m_pet->m_gamepadWindow.data())
     {
@@ -498,8 +503,8 @@ void GamepadKeyWindow::positionNearPet()
     // 兜底钳位
     if (avail.isValid())
     {
-        move(qBound(avail.left(), cand.x(), avail.left() + avail.width() - width()),
-             qBound(avail.top(), cand.y(), avail.top() + avail.height() - height()));
+        move(qBound(avail.left(), cand.x(), qMax(avail.left(), avail.left() + avail.width() - width())),
+             qBound(avail.top(), cand.y(), qMax(avail.top(), avail.top() + avail.height() - height())));
     }
     else
     {

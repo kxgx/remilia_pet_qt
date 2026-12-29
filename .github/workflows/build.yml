@@ -562,7 +562,26 @@ jobs:
           awk '/^void DesktopPet::saveSettings/,/^}/' src/petwindow.cpp | grep -q 'appearance/colorPet' || { echo "FAIL: saveSettings must persist appearance/colorPet"; exit 1; }
           awk '/^void DesktopPet::applyColorToWindow/,/^}/' src/petwindow.cpp | grep -q 'qobject_cast<QDialog' || { echo "FAIL: color effect must exclude dialogs"; exit 1; }
           awk '/^void DesktopPet::manualPaintFrame/,/^}/' src/petwindow.cpp | grep -q 'm_colorAffectsPet' || { echo "FAIL: pet color adjustment must be gated by m_colorAffectsPet"; exit 1; }
-          echo "OK: screen-relative position + real-time resolution tracking + tray reset + menu grouping/wording + global opacity/color fallback"
+          # 托盘外观兜底：贴托盘菜单、低透明度下仍不透明；所有功能侧窗限制在显示器可用区内
+          grep -q 'src/windowbounds.h' CMakeLists.txt || { echo "FAIL: windowbounds helper must be in CMake sources"; exit 1; }
+          grep -q 'startAppearanceFeatureAt' /tmp/tray.txt || { echo "FAIL: tray appearance action must use anchored starter"; exit 1; }
+          grep -q 'trayLookMenu->geometry()' /tmp/tray.txt || { echo "FAIL: tray appearance anchor must prefer tray submenu geometry"; exit 1; }
+          grep -q 'QCursor::pos()' /tmp/tray.txt || { echo "FAIL: tray appearance anchor must fall back to cursor position"; exit 1; }
+          grep -q 'aboutToHide' /tmp/tray.txt || { echo "FAIL: tray appearance must cache menu geometry before it hides"; exit 1; }
+          grep -q 'm_trayLookMenuRect' /tmp/tray.txt || { echo "FAIL: tray submenu hidden geometry cache missing"; exit 1; }
+          grep -q 'positionNearAnchor' src/petwindow.cpp || { echo "FAIL: tray appearance anchor positioning missing"; exit 1; }
+          grep -q 'isTrayFallback' src/petwindow.cpp || { echo "FAIL: tray-opened appearance window must be exempt from global opacity"; exit 1; }
+          grep -q 'WindowBounds::fitScale' src/petwindow.cpp || { echo "FAIL: pet-side windows must cap layout scale to screen"; exit 1; }
+          grep -q 'WindowBounds::beside' src/petwindow.cpp || { echo "FAIL: pet-side windows must clamp position to screen"; exit 1; }
+          grep -q 'WindowBounds::centeredAbove' src/keydisplaywindow.cpp || { echo "FAIL: key display window must clamp position to screen"; exit 1; }
+          grep -q 'WindowBounds::availableFor' src/resourcewindow.cpp || { echo "FAIL: resource window must clamp to screen"; exit 1; }
+          grep -q 'WindowBounds::availableFor' src/gamepadwindow.cpp || { echo "FAIL: gamepad windows must clamp to screen"; exit 1; }
+          grep -q 'WindowBounds::availableFor' src/musicwindow.cpp || { echo "FAIL: music window must clamp to screen"; exit 1; }
+          grep -q 'WindowBounds::fitAspect' src/petwindow.cpp || { echo "FAIL: draw/drawing windows must fit images to screen"; exit 1; }
+          grep -q 'WindowBounds::availableFor' src/inappfiledialog.cpp || { echo "FAIL: in-app file dialog must clamp to screen"; exit 1; }
+          grep -q 'WindowBounds::clampedTopLeft' src/inappfiledialog.cpp || { echo "FAIL: in-app file dialog must clamp its position"; exit 1; }
+          grep -q 'it->setSizeHint(rowHint)' src/resourcewindow.cpp || { echo "FAIL: resource rows must recompute item hints after effective-scale cap"; exit 1; }
+          echo "OK: screen-relative position + real-time resolution tracking + tray reset + menu grouping/wording + global opacity/color fallback + side-window bounds"
 
       # ============================================================
       # 十二、动态资源与键位显示
@@ -597,7 +616,7 @@ jobs:
           grep -q 'm_musicPauseTimer->setTimerType(Qt::PreciseTimer)' src/petwindow.cpp || { echo "FAIL: music pause timer must use Qt::PreciseTimer"; exit 1; }
           grep -q 'timeMetrics.horizontalAdvance(timeText())' src/musicwindow.cpp || { echo "FAIL: music time label must be sized from the full time text"; exit 1; }
           grep -q 'x0 + colW - timeW' src/musicwindow.cpp || { echo "FAIL: music time label must be right-aligned with its measured width"; exit 1; }
-          grep -q 'updateScaleAndPosition(m_scale)' src/musicwindow.cpp || { echo "FAIL: music info updates must relayout for longer time strings"; exit 1; }
+          grep -q 'updateScaleAndPosition(m_requestedScale)' src/musicwindow.cpp || { echo "FAIL: music info updates must relayout for longer time strings"; exit 1; }
           grep -q 'statusMetrics.height() + 2' src/musicwindow.cpp || { echo "FAIL: music status/time row height must cover the font line height"; exit 1; }
           grep -q 'h - 18 - 2 - labelH' src/musicwindow.cpp || { echo "FAIL: music status row must keep 2px above the progress bar"; exit 1; }
           grep -q 'timeText() == m_layoutTime' src/musicwindow.cpp || { echo "FAIL: music geometry must only be recomputed when time/status text changes"; exit 1; }
@@ -972,7 +991,7 @@ jobs:
           SYSTEMD
           cat > $DEB/DEBIAN/control << 'CONTROL'
           Package: remilia-pet
-          Version: 1.0.14
+          Version: 1.0.15
           Section: utils
           Priority: optional
           Architecture: amd64
@@ -1160,7 +1179,7 @@ jobs:
           SYSTEMD
           cat > $DEB/DEBIAN/control << 'CONTROL'
           Package: remilia-pet
-          Version: 1.0.14
+          Version: 1.0.15
           Section: utils
           Priority: optional
           Architecture: arm64
@@ -1361,7 +1380,7 @@ jobs:
             RemiliaPet_Qt6-*
             sums.txt
             changelog.txt
-          body_path: .github/release-notes/v1.0.14.md
+          body_path: .github/release-notes/v1.0.15.md
           draft: false
           prerelease: false
           make_latest: true
@@ -1399,7 +1418,7 @@ jobs:
             RemiliaPet_Qt6-win-x64-static.zip
             RemiliaPet_Qt6-windows-x64-static.exe
             RemiliaPet_Qt6-windows-x64-static-Setup.exe
-          body_path: .github/release-notes/v1.0.14.md
+          body_path: .github/release-notes/v1.0.15.md
           draft: false
           prerelease: false
           make_latest: false

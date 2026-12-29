@@ -11,6 +11,7 @@
 #include <QSystemTrayIcon>
 #include <QMap>
 #include <QPoint>
+#include <QRect>
 #include <QSize>
 #include <QPointer>
 
@@ -143,6 +144,7 @@ class DesktopPet : public QLabel
     void startDrawingFeature();
     void startVolumeFeature();
     void startAppearanceFeature();
+    void startAppearanceFeatureAt(const QRect &trayAnchor);
     void startAuthorFeature();
     void startResourceFeature();
     void toggleStayOnTop();
@@ -209,6 +211,8 @@ class DesktopPet : public QLabel
     QSystemTrayIcon *m_trayIcon = nullptr;
     QMenu *m_trayMenu = nullptr;
     QMenu *m_trayOpacityMenu = nullptr;
+    QRect m_trayMenuRect;     // 托盘一级菜单隐藏前缓存的几何（triggered 时菜单已隐藏）
+    QRect m_trayLookMenuRect; // 托盘「外观与内容」二级菜单隐藏前缓存的几何
 
     // Stay on top
     bool m_stayOnTop = true;
