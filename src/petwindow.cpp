@@ -3050,21 +3050,38 @@ void DesktopPet::setupTrayIcon()
     connect(m_trayMouseAction, &QAction::triggered, this, &DesktopPet::toggleMouseTransparent);
 
     QMenu *trayLookMenu = m_trayMenu->addMenu(QString::fromUtf8("\u5916\u89C2\u4E0E\u5185\u5BB9"));
+    connect(trayLookMenu, &QMenu::aboutToShow, this, [this]()
+            { m_trayLookMenuRect = QRect(); });
+    connect(trayLookMenu, &QMenu::aboutToHide, this, [this, trayLookMenu]()
+            { m_trayLookMenuRect = trayLookMenu->geometry(); });
     QAction *appearanceAction = trayLookMenu->addAction(QString::fromUtf8("\U0001F3A8 \u5916\u89C2\u8C03\u8282"));
     connect(appearanceAction, &QAction::triggered, this, [this, trayLookMenu]()
             {
-        // 托盘菜单入口：以当前可见的二级/一级托盘菜单矩形为锚点；
-        // 原生菜单拿不到几何时退回点击时的光标点，保证窗口出现在托盘菜单位置附近。
+        // 托盘菜单入口：QAction::triggered 发出前菜单已隐藏，因此优先用菜单
+        // aboutToHide 时缓存的几何；仍拿不到时退回托盘图标/光标点。
         QRect anchor;
+        bool usedCached = false;
         if (trayLookMenu && trayLookMenu->isVisible())
             anchor = trayLookMenu->geometry();
         else if (m_trayMenu && m_trayMenu->isVisible())
             anchor = m_trayMenu->geometry();
+        else if (m_trayLookMenuRect.isValid())
+        {
+            anchor = m_trayLookMenuRect;
+            usedCached = true;
+        }
+        else if (m_trayMenuRect.isValid())
+        {
+            anchor = m_trayMenuRect;
+            usedCached = true;
+        }
         if (!anchor.isValid())
         {
             const QRect iconRect = m_trayIcon ? m_trayIcon->geometry() : QRect();
             anchor = iconRect.isValid() ? iconRect : QRect(QCursor::pos(), QSize(1, 1));
         }
+        if (usedCached)
+            m_trayMenuRect = m_trayLookMenuRect = QRect();
         startAppearanceFeatureAt(anchor); });
     // 托盘兜底：全局透明度可通过托盘菜单直接调节；即使外观侧窗本身已淡出仍可操作。
     // 百分比为 10% 步进，勾选当前值；「重置透明度」只恢复透明度（100%），不改颜色。
@@ -3143,7 +3160,12 @@ void DesktopPet::setupTrayIcon()
             if (isVisible()) hide(); else show();
         } });
     connect(m_trayMenu, &QMenu::aboutToShow, this, [this]()
-            { refreshAutoStartState(); });
+            {
+        m_trayMenuRect = QRect();
+        m_trayLookMenuRect = QRect();
+        refreshAutoStartState(); });
+    connect(m_trayMenu, &QMenu::aboutToHide, this, [this]()
+            { m_trayMenuRect = m_trayMenu->geometry(); });
     m_trayIcon->show();
 }
 

@@ -2,8 +2,10 @@
 // QFileSystemModel + QTreeView，支持导航历史/排序/状态栏/拖拽导入/新建/搜索/多选删除；
 // 拖放目标行高亮由内部 DropHighlightTree 子类绘制。
 #include "inappfiledialog.h"
+#include "windowbounds.h"
 
 #include <QPointer>
+#include <QCursor>
 #include <QHeaderView>
 #include <QDirIterator>
 #include <QItemSelectionModel>
@@ -875,7 +877,7 @@ void InAppFileDialog::updateStatus()
 
 // --- Convenience function ---
 
-void openDirInFM(const QString &dirPath, std::function<void()> onFilesChanged)
+void openDirInFM(const QString &dirPath, std::function<void()> onFilesChanged, QWidget *owner)
 {
     QString path = dirPath;
     if (path.endsWith(QChar('/')))
@@ -886,5 +888,18 @@ void openDirInFM(const QString &dirPath, std::function<void()> onFilesChanged)
     s_dlg = new InAppFileDialog(path);
     if (onFilesChanged)
         QObject::connect(s_dlg, &InAppFileDialog::filesChanged, s_dlg, onFilesChanged);
+    // 自绘 Qt::Tool 文件浏览器同样受显示器可用区约束：按 owner（资源窗口）或光标所在屏
+    // 限制尺寸并居中，再钳位；高 DPI 使逻辑可用高度不足 480 时缩小窗口。
+    const QRect anchor = (owner && owner->isVisible()) ? owner->geometry() : QRect(QCursor::pos(), QSize(1, 1));
+    const QRect avail = WindowBounds::availableFor(anchor, owner);
+    if (avail.isValid())
+    {
+        const int margin = 16;
+        const int maxW = qMax(1, avail.width() - margin * 2);
+        const int maxH = qMax(1, avail.height() - margin * 2);
+        s_dlg->resize(qMin(s_dlg->width(), maxW), qMin(s_dlg->height(), maxH));
+        const QPoint desired(anchor.center().x() - s_dlg->width() / 2, anchor.center().y() - s_dlg->height() / 2);
+        s_dlg->move(WindowBounds::clampedTopLeft(s_dlg->size(), desired, avail));
+    }
     s_dlg->show();
 }

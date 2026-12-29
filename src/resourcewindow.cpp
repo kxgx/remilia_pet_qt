@@ -325,7 +325,7 @@ void ResourceWindow::initUi()
         ob->setCursor(Qt::PointingHandCursor);
         ob->setFixedWidth(qMax(28, (int)(38 * m_scale)));
         connect(ob, &QPushButton::clicked, this, [this, sd]()
-                { QString p = m_pet->m_resourceDir + sd; QDir().mkpath(p); openDirInFM(p, [this] { m_pet->scheduleResourceReload(); }); });
+                { QString p = m_pet->m_resourceDir + sd; QDir().mkpath(p); openDirInFM(p, [this] { m_pet->scheduleResourceReload(); }, this); });
 
         // Delete button
         QPushButton *db = new QPushButton(QString::fromUtf8("\u5220\u9664"));
@@ -448,7 +448,8 @@ void ResourceWindow::onOpenAll()
     for (const QString &sd : subDirs)
         d.mkpath(sd);
     openDirInFM(dir, [this]
-                { m_pet->scheduleResourceReload(); });
+                { m_pet->scheduleResourceReload(); },
+                this);
 }
 
 void ResourceWindow::closeResourceWindow()

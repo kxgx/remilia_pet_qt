@@ -567,6 +567,8 @@ jobs:
           grep -q 'startAppearanceFeatureAt' /tmp/tray.txt || { echo "FAIL: tray appearance action must use anchored starter"; exit 1; }
           grep -q 'trayLookMenu->geometry()' /tmp/tray.txt || { echo "FAIL: tray appearance anchor must prefer tray submenu geometry"; exit 1; }
           grep -q 'QCursor::pos()' /tmp/tray.txt || { echo "FAIL: tray appearance anchor must fall back to cursor position"; exit 1; }
+          grep -q 'aboutToHide' /tmp/tray.txt || { echo "FAIL: tray appearance must cache menu geometry before it hides"; exit 1; }
+          grep -q 'm_trayLookMenuRect' /tmp/tray.txt || { echo "FAIL: tray submenu hidden geometry cache missing"; exit 1; }
           grep -q 'positionNearAnchor' src/petwindow.cpp || { echo "FAIL: tray appearance anchor positioning missing"; exit 1; }
           grep -q 'isTrayFallback' src/petwindow.cpp || { echo "FAIL: tray-opened appearance window must be exempt from global opacity"; exit 1; }
           grep -q 'WindowBounds::fitScale' src/petwindow.cpp || { echo "FAIL: pet-side windows must cap layout scale to screen"; exit 1; }
@@ -576,6 +578,8 @@ jobs:
           grep -q 'WindowBounds::availableFor' src/gamepadwindow.cpp || { echo "FAIL: gamepad windows must clamp to screen"; exit 1; }
           grep -q 'WindowBounds::availableFor' src/musicwindow.cpp || { echo "FAIL: music window must clamp to screen"; exit 1; }
           grep -q 'WindowBounds::fitAspect' src/petwindow.cpp || { echo "FAIL: draw/drawing windows must fit images to screen"; exit 1; }
+          grep -q 'WindowBounds::availableFor' src/inappfiledialog.cpp || { echo "FAIL: in-app file dialog must clamp to screen"; exit 1; }
+          grep -q 'WindowBounds::clampedTopLeft' src/inappfiledialog.cpp || { echo "FAIL: in-app file dialog must clamp its position"; exit 1; }
           echo "OK: screen-relative position + real-time resolution tracking + tray reset + menu grouping/wording + global opacity/color fallback + side-window bounds"
 
       # ============================================================
