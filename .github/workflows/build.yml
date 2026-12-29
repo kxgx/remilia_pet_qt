@@ -580,6 +580,7 @@ jobs:
           grep -q 'WindowBounds::fitAspect' src/petwindow.cpp || { echo "FAIL: draw/drawing windows must fit images to screen"; exit 1; }
           grep -q 'WindowBounds::availableFor' src/inappfiledialog.cpp || { echo "FAIL: in-app file dialog must clamp to screen"; exit 1; }
           grep -q 'WindowBounds::clampedTopLeft' src/inappfiledialog.cpp || { echo "FAIL: in-app file dialog must clamp its position"; exit 1; }
+          grep -q 'it->setSizeHint(rowHint)' src/resourcewindow.cpp || { echo "FAIL: resource rows must recompute item hints after effective-scale cap"; exit 1; }
           echo "OK: screen-relative position + real-time resolution tracking + tray reset + menu grouping/wording + global opacity/color fallback + side-window bounds"
 
       # ============================================================

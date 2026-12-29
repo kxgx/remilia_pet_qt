@@ -98,6 +98,14 @@ void ResourceWindow::updateScaleAndPosition(float scale)
             ob->setFixedWidth(odW);
         if (auto *db = qobject_cast<QPushButton *>(rowLay->itemAt(4)->widget()))
             db->setFixedWidth(odW);
+        // 有效布局倍率可能因屏幕边界低于创建时的 m_scale；行宽随子控件重算并回写
+        // item sizeHint，避免沿用旧尺寸导致按钮超出视口、内容被横向裁切。
+        rowLay->activate();
+        if (QListWidgetItem *it = m_resList->item(i))
+        {
+            const QSize rowHint = row->sizeHint();
+            it->setSizeHint(rowHint);
+        }
     }
     if (m_hintLabel)
         m_hintLabel->setStyleSheet(QString("color:#888;font-size:%1px;padding:2px 4px;").arg(qMax(8, (int)(10 * scale))));
