@@ -16,7 +16,7 @@
 - **登录时自启**：Windows / macOS / Linux 托盘与右键菜单可开关（FreeBSD 同 Linux XDG；Windows 安装器默认勾选，Linux 安装包默认启用） → [安装说明](docs/安装说明.md)
 - **显示器常驻**：可固定到指定显示器，拖出后自动回到该屏 → [显示器常驻](docs/显示器常驻.md)
 - **Windows 专属功能**：手柄键位显示 + 音乐信息显示 → [Windows 扩展功能](docs/Windows扩展功能.md)
-- **多平台**：Windows / macOS / Linux 原生包；Windows 提供动态版（x64 / ARM64）与单文件全静态版（x64 / ARM64）
+- **多平台**：Windows / macOS / Linux 原生包；Windows 动态版与单文件全静态版均覆盖 x64 / ARM64
 
 ## 下载与安装
 
@@ -24,7 +24,7 @@
 
 | 平台 | 产物 | 说明 |
 |------|------|------|
-| Windows | x64：动态 zip / 静态 Setup / 静态便携 zip；ARM64：动态 zip / 静态 Setup / 静态便携 zip / 静态 zip | 动态版（x64 / ARM64）需对应架构 VC++ 可再发行组件（[x64](https://aka.ms/vs/17/release/vc_redist.x64.exe) / [ARM64](https://aka.ms/vs/17/release/vc_redist.arm64.exe)）；静态版（x64 / ARM64）无需额外依赖 |
+| Windows | x64 / ARM64：动态 zip；静态 Setup、便携 EXE、zip | 动态版需对应架构的 VC++ 可再发行组件（[x64](https://aka.ms/vs/17/release/vc_redist.x64.exe) / [ARM64](https://aka.ms/vs/17/release/vc_redist.arm64.exe)）；静态版无需额外依赖 |
 | macOS | `.dmg`（x86_64 / arm64） | 要求 macOS 14.4+；首次打开见 [安装说明](docs/安装说明.md#macos-安装说明) |
 | Linux | `.deb` / `.rpm` / `.tar.gz`（x64 / arm64） | 安装与系统要求见 [安装说明](docs/安装说明.md#linux-安装说明) |
 
