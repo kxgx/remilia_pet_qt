@@ -730,6 +730,10 @@ jobs:
             grep -qE '^[[:space:]]+container: ubuntu:22\.04[[:space:]]*$' /tmp/ljob.txt || { echo "FAIL: $job must build/package in ubuntu:22.04 container (glibc 2.35 baseline)"; exit 1; }
             grep -qE '^[[:space:]]+APPIMAGE_EXTRACT_AND_RUN: "1"[[:space:]]*$' /tmp/ljob.txt || { echo "FAIL: $job must set APPIMAGE_EXTRACT_AND_RUN for linuxdeploy inside container"; exit 1; }
             grep -qE '^[[:space:]]+shell: bash[[:space:]]*$' /tmp/ljob.txt || { echo "FAIL: $job must set shell: bash inside container"; exit 1; }
+            grep -qE '^[[:space:]]+QMAKE: /usr/bin/qmake6[[:space:]]*$' /tmp/ljob.txt || { echo "FAIL: $job must set QMAKE=/usr/bin/qmake6 (Ubuntu 22.04 /usr/bin/qmake is an unconfigured qtchooser)"; exit 1; }
+            grep -qE '(^|[[:space:]])qt6-qpa-plugins([[:space:]\\]|$)' /tmp/ljob.txt || { echo "FAIL: $job must install qt6-qpa-plugins (libqxcb + libqgif)"; exit 1; }
+            grep -q 'AppDir/usr/plugins/platforms/libqxcb.so' /tmp/ljob.txt || { echo "FAIL: $job must verify xcb platform plugin is bundled"; exit 1; }
+            grep -q 'AppDir/usr/plugins/imageformats/libqgif.so' /tmp/ljob.txt || { echo "FAIL: $job must verify GIF image plugin is bundled"; exit 1; }
             if grep -qE 'sudo (apt-get|alien)' /tmp/ljob.txt; then
               echo "FAIL: $job must not call sudo apt-get/alien inside the container"
               exit 1
@@ -917,6 +921,8 @@ jobs:
     env:
       # 容器内无 FUSE：linuxdeploy / 插件 AppImage 解包运行
       APPIMAGE_EXTRACT_AND_RUN: "1"
+      # Ubuntu 22.04 的 /usr/bin/qmake 是未配置默认版本的 qtchooser，显式指定 Qt6 qmake
+      QMAKE: /usr/bin/qmake6
       DEBIAN_FRONTEND: noninteractive
     steps:
       - name: 安装基础工具（容器内需先装 git 才能 checkout）
@@ -933,7 +939,7 @@ jobs:
             libxcb-image0-dev libxcb-keysyms1-dev \
             libxcb-render-util0-dev libxcb-shape0-dev \
             libxcb-xinerama0-dev libpulse-dev libasound2-dev libx11-dev \
-            qt6-base-dev qt6-multimedia-dev qt6-wayland libqt6svg6-dev \
+            qt6-base-dev qt6-qpa-plugins qt6-multimedia-dev qt6-wayland libqt6svg6-dev \
             python3-pil
       - name: 配置 CMake
         run: |
@@ -976,6 +982,8 @@ jobs:
           fi
           test -x "AppDir/usr/bin/蕾米埃尔桌宠_Qt6" || { echo "FAIL: app binary missing in AppDir"; exit 1; }
           test -f "AppDir/usr/bin/qt.conf" || { echo "FAIL: qt.conf missing in AppDir"; exit 1; }
+          test -f "AppDir/usr/plugins/platforms/libqxcb.so" || { echo "FAIL: xcb platform plugin missing in AppDir"; exit 1; }
+          test -f "AppDir/usr/plugins/imageformats/libqgif.so" || { echo "FAIL: GIF image plugin missing in AppDir"; exit 1; }
           if [ ! -e AppDir/AppRun ] && [ ! -L AppDir/AppRun ]; then
             ln -s "usr/bin/蕾米埃尔桌宠_Qt6" AppDir/AppRun
           fi
@@ -1126,6 +1134,8 @@ jobs:
     env:
       # 容器内无 FUSE：linuxdeploy / 插件 AppImage 解包运行
       APPIMAGE_EXTRACT_AND_RUN: "1"
+      # Ubuntu 22.04 的 /usr/bin/qmake 是未配置默认版本的 qtchooser，显式指定 Qt6 qmake
+      QMAKE: /usr/bin/qmake6
       DEBIAN_FRONTEND: noninteractive
     steps:
       - name: 安装基础工具（容器内需先装 git 才能 checkout）
@@ -1142,7 +1152,7 @@ jobs:
             libxcb-image0-dev libxcb-keysyms1-dev \
             libxcb-render-util0-dev libxcb-shape0-dev \
             libxcb-xinerama0-dev libpulse-dev libasound2-dev libx11-dev \
-            qt6-base-dev qt6-multimedia-dev qt6-wayland libqt6svg6-dev \
+            qt6-base-dev qt6-qpa-plugins qt6-multimedia-dev qt6-wayland libqt6svg6-dev \
             python3-pil
       - name: 配置 CMake
         run: |
@@ -1177,6 +1187,8 @@ jobs:
           fi
           test -x "AppDir/usr/bin/蕾米埃尔桌宠_Qt6" || { echo "FAIL: app binary missing in AppDir"; exit 1; }
           test -f "AppDir/usr/bin/qt.conf" || { echo "FAIL: qt.conf missing in AppDir"; exit 1; }
+          test -f "AppDir/usr/plugins/platforms/libqxcb.so" || { echo "FAIL: xcb platform plugin missing in AppDir"; exit 1; }
+          test -f "AppDir/usr/plugins/imageformats/libqgif.so" || { echo "FAIL: GIF image plugin missing in AppDir"; exit 1; }
           if [ ! -e AppDir/AppRun ] && [ ! -L AppDir/AppRun ]; then
             ln -s "usr/bin/蕾米埃尔桌宠_Qt6" AppDir/AppRun
           fi
