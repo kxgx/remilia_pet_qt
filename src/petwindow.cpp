@@ -3531,7 +3531,6 @@ void DesktopPet::setStayOnTop(bool on)
 
 void DesktopPet::applyStayOnTop()
 {
-    const bool wasVisible = isVisible();
 #ifdef Q_OS_WIN
     HWND hwnd = reinterpret_cast<HWND>(winId());
     SetWindowPos(hwnd, m_stayOnTop ? HWND_TOPMOST : HWND_NOTOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
@@ -3549,6 +3548,7 @@ void DesktopPet::applyStayOnTop()
         }
     }
 #else
+    const bool wasVisible = isVisible();
     Qt::WindowFlags flags = windowFlags();
     if (m_stayOnTop)
         flags |= Qt::WindowStaysOnTopHint;
