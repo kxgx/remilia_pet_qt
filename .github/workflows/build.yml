@@ -1047,7 +1047,7 @@ jobs:
           SYSTEMD
           cat > $DEB/DEBIAN/control << 'CONTROL'
           Package: remilia-pet
-          Version: 1.0.15
+          Version: 1.0.16
           Section: utils
           Priority: optional
           Architecture: amd64
@@ -1252,7 +1252,7 @@ jobs:
           SYSTEMD
           cat > $DEB/DEBIAN/control << 'CONTROL'
           Package: remilia-pet
-          Version: 1.0.15
+          Version: 1.0.16
           Section: utils
           Priority: optional
           Architecture: arm64
@@ -1511,7 +1511,7 @@ jobs:
             RemiliaPet_Qt6-linux-arm64.tar.gz
             sums.txt
             changelog.txt
-          body_path: .github/release-notes/v1.0.15.md
+          body_path: .github/release-notes/v1.0.16.md
           draft: false
           prerelease: false
           make_latest: true
@@ -1546,7 +1546,7 @@ jobs:
             RemiliaPet_Qt6-win-arm64-static.zip
             RemiliaPet_Qt6-windows-arm64-static.exe
             RemiliaPet_Qt6-windows-arm64-static-Setup.exe
-          body_path: .github/release-notes/v1.0.15.md
+          body_path: .github/release-notes/v1.0.16.md
           draft: false
           prerelease: false
           make_latest: false

@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.16)
-project(RemiliaPet VERSION 1.0.15 LANGUAGES CXX)
+project(RemiliaPet VERSION 1.0.16 LANGUAGES CXX)
 
 # CMake < 3.24 没有内置的 CMAKE_COMPILE_WARNING_AS_ERROR；显式补上警告即错误
 # （Ubuntu 22.04 发布包容器使用 CMake 3.22，仍须保持与 CI 门禁一致的 Werror）
