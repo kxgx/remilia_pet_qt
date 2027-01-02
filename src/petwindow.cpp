@@ -61,6 +61,7 @@
 #include "keyhook.h"
 #include "gamepad.h"
 #include "mediainfo.h"
+#include "cli.h"
 
 // 键位显示钩子回调的桌宠实例（构造函数中赋值，声明须在构造函数之前）
 static DesktopPet *s_keyPet = nullptr;
@@ -1793,7 +1794,12 @@ void DesktopPet::applyScaleRender()
 void DesktopPet::resetScale()
 {
     playSound("reset.wav");
-    m_scale = 1.0f;
+    setScalePercent(100);
+}
+
+void DesktopPet::setScalePercent(int percent)
+{
+    m_scale = qBound(m_minScale, percent / 100.0f, m_maxScale);
     applyScale();
     saveSettings();
 }
@@ -2344,6 +2350,99 @@ void DesktopPet::setGlobalVolume(int vol)
     saveSettings();
 }
 
+Cli::Result DesktopPet::executeCliCommand(const Cli::Command &command)
+{
+    using Cli::Action;
+    switch (command.action)
+    {
+    case Action::Show:
+        show();
+        raise();
+        activateWindow();
+        return {true, QStringLiteral("已显示桌宠")};
+    case Action::Hide:
+        hide();
+        return {true, QStringLiteral("已隐藏桌宠")};
+    case Action::Toggle:
+        if (isVisible())
+        {
+            hide();
+            return {true, QStringLiteral("已隐藏桌宠")};
+        }
+        show();
+        raise();
+        activateWindow();
+        return {true, QStringLiteral("已显示桌宠")};
+    case Action::Status:
+        refreshAutoStartState();
+        return {true, QStringLiteral("运行中：%1，缩放 %2%，透明度 %3%，置顶 %4，鼠标穿透 %5，音量 %6%，登录时自启 %7").arg(isVisible() ? QStringLiteral("显示中") : QStringLiteral("已隐藏")).arg(qRound(m_scale * 100.0f)).arg(m_petOpacity).arg(m_stayOnTop ? QStringLiteral("开启") : QStringLiteral("关闭")).arg(m_mouseTransparent ? QStringLiteral("开启") : QStringLiteral("关闭")).arg(m_volume).arg(m_autoStart ? QStringLiteral("开启") : QStringLiteral("关闭"))};
+    case Action::Quit:
+        saveSettings();
+        return {true, QStringLiteral("已退出蕾米埃尔桌宠")};
+    case Action::ResetPosition:
+        resetPosition();
+        return {true, QStringLiteral("已重置桌宠位置")};
+    case Action::ResetSize:
+        resetScale();
+        return {true, QStringLiteral("已重置大小为 100%")};
+    case Action::Opacity:
+        if (command.value.isEmpty())
+            return {true, QStringLiteral("透明度：%1%").arg(m_petOpacity)};
+        if (command.number < 20 || command.number > 100)
+            return {false, QStringLiteral("透明度必须在 20 到 100 之间")};
+        setPetOpacity(command.number);
+        saveSettings();
+        return {true, QStringLiteral("已设置透明度为 %1%").arg(m_petOpacity)};
+    case Action::ResetOpacity:
+        setPetOpacity(100);
+        saveSettings();
+        return {true, QStringLiteral("已重置透明度为 100%")};
+    case Action::Scale:
+        if (command.value.isEmpty())
+            return {true, QStringLiteral("缩放：%1%").arg(qRound(m_scale * 100.0f))};
+        if (command.number < 30 || command.number > 300)
+            return {false, QStringLiteral("缩放必须在 30% 到 300% 之间")};
+        setScalePercent(command.number);
+        return {true, QStringLiteral("已设置缩放为 %1%").arg(qRound(m_scale * 100.0f))};
+    case Action::ResetScale:
+        resetScale();
+        return {true, QStringLiteral("已重置大小为 100%")};
+    case Action::Volume:
+        if (command.value.isEmpty())
+            return {true, QStringLiteral("音量：%1%").arg(m_volume)};
+        if (command.number < 0 || command.number > 100)
+            return {false, QStringLiteral("音量必须在 0 到 100 之间")};
+        setGlobalVolume(command.number);
+        return {true, QStringLiteral("已设置音量为 %1%").arg(m_volume)};
+    case Action::Top:
+        if (command.value.isEmpty())
+            return {true, QStringLiteral("置顶显示：%1").arg(m_stayOnTop ? QStringLiteral("开启") : QStringLiteral("关闭"))};
+        setStayOnTop(command.value == QStringLiteral("on"));
+        return {true, m_stayOnTop ? QStringLiteral("已开启置顶显示") : QStringLiteral("已关闭置顶显示")};
+    case Action::MouseThrough:
+        if (command.value.isEmpty())
+            return {true, QStringLiteral("鼠标穿透：%1").arg(m_mouseTransparent ? QStringLiteral("开启") : QStringLiteral("关闭"))};
+        setMouseTransparent(command.value == QStringLiteral("on"));
+        return {true, m_mouseTransparent ? QStringLiteral("已开启鼠标穿透") : QStringLiteral("已关闭鼠标穿透")};
+    case Action::AutoStart:
+        if (command.value.isEmpty())
+        {
+            refreshAutoStartState();
+            return {true, QStringLiteral("登录时自启：%1").arg(m_autoStart ? QStringLiteral("开启") : QStringLiteral("关闭"))};
+        }
+        setAutoStart(command.value == QStringLiteral("on"));
+        if (m_autoStart != (command.value == QStringLiteral("on")))
+            return {false, QStringLiteral("设置登录时自启失败，请检查权限或系统配置")};
+        return {true, m_autoStart ? QStringLiteral("已开启登录时自启") : QStringLiteral("已关闭登录时自启")};
+    case Action::Launch:
+    case Action::Help:
+    case Action::Version:
+    case Action::Dance:
+        break;
+    }
+    return {false, QStringLiteral("该命令不支持在运行中的桌宠上执行")};
+}
+
 // ---------- Features ----------
 
 void DesktopPet::startDrawCard()
@@ -2751,6 +2850,20 @@ void DesktopPet::setPinnedScreen(const QString &key)
     saveSettings();
 }
 
+void DesktopPet::resetPosition()
+{
+    QScreen *sc = pinnedScreenOrNull();
+    if (!sc)
+        sc = QApplication::primaryScreen();
+    if (!sc)
+        return;
+    const QRect avail = sc->availableGeometry();
+    m_screenName = screenKey(sc);
+    move(qMax(avail.left(), avail.right() - width() - 30), qMax(avail.top(), avail.bottom() - height() - 30));
+    updateSideWindowPositions();
+    saveSettings();
+}
+
 // ========== 键位显示 ==========
 
 // 平台钩子回调入口（Windows/macOS 钩子线程即 Qt 主线程，直接调用）
@@ -3133,16 +3246,7 @@ void DesktopPet::setupTrayIcon()
     connect(m_trayScreenMenu, &QMenu::aboutToShow, this, [this]()
             { populateScreenMenu(m_trayScreenMenu); });
     QAction *resetPosAction = traySystemMenu->addAction(QString::fromUtf8("重置位置"));
-    connect(resetPosAction, &QAction::triggered, this, [this]()
-            {
-        QScreen *sc = pinnedScreenOrNull();
-        if (!sc) sc = QApplication::primaryScreen();
-        if (!sc) return;
-        QRect avail = sc->availableGeometry();
-        m_screenName = screenKey(sc);
-        move(qMax(avail.left(), avail.right() - width() - 30), qMax(avail.top(), avail.bottom() - height() - 30));
-        updateSideWindowPositions();
-        saveSettings(); });
+    connect(resetPosAction, &QAction::triggered, this, &DesktopPet::resetPosition);
     m_trayAutoStartAction = traySystemMenu->addAction(QString::fromUtf8("\u767B\u5F55\u65F6\u81EA\u542F"));
     m_trayAutoStartAction->setCheckable(true);
     m_trayAutoStartAction->setChecked(m_autoStart);
@@ -3346,7 +3450,12 @@ void DesktopPet::applyAutoStart()
 
 void DesktopPet::toggleAutoStart()
 {
-    m_autoStart = !m_autoStart;
+    setAutoStart(!m_autoStart);
+}
+
+void DesktopPet::setAutoStart(bool on)
+{
+    m_autoStart = on;
     applyAutoStart();
     // 写后回读：注册表写入失败时界面勾选状态不会假装成功
     refreshAutoStartState();
@@ -3355,7 +3464,12 @@ void DesktopPet::toggleAutoStart()
 
 void DesktopPet::toggleMouseTransparent()
 {
-    m_mouseTransparent = !m_mouseTransparent;
+    setMouseTransparent(!m_mouseTransparent);
+}
+
+void DesktopPet::setMouseTransparent(bool on)
+{
+    m_mouseTransparent = on;
     applyMouseTransparent();
     saveSettings();
 }
@@ -3405,13 +3519,19 @@ void DesktopPet::applyMouseTransparent()
 
 void DesktopPet::toggleStayOnTop()
 {
-    m_stayOnTop = !m_stayOnTop;
+    setStayOnTop(!m_stayOnTop);
+}
+
+void DesktopPet::setStayOnTop(bool on)
+{
+    m_stayOnTop = on;
     applyStayOnTop();
     saveSettings();
 }
 
 void DesktopPet::applyStayOnTop()
 {
+    const bool wasVisible = isVisible();
 #ifdef Q_OS_WIN
     HWND hwnd = reinterpret_cast<HWND>(winId());
     SetWindowPos(hwnd, m_stayOnTop ? HWND_TOPMOST : HWND_NOTOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
@@ -3435,7 +3555,8 @@ void DesktopPet::applyStayOnTop()
     else
         flags &= ~Qt::WindowStaysOnTopHint;
     setWindowFlags(flags);
-    show();
+    if (wasVisible)
+        show();
 #endif
 
     auto updateWindowFlag = [this](QWidget *w)

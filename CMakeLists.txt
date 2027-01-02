@@ -45,11 +45,15 @@ if(STATIC_BUILD)
 endif()
 
 # ── Qt packages ─────────────────────────────────────────────────────
-find_package(Qt6 REQUIRED COMPONENTS Core Gui Widgets)
+find_package(Qt6 REQUIRED COMPONENTS Core Gui Widgets Network)
 
 # ── Sources ─────────────────────────────────────────────────────────
 set(SOURCES
     src/main.cpp
+    src/cli.cpp
+    src/cli.h
+    src/gifascii.cpp
+    src/gifascii.h
     src/petwindow.cpp
     src/petwindow.h
     src/audioplayer.cpp
@@ -97,6 +101,7 @@ endif()
 
 add_executable(RemiliaPet ${GUI_TYPE} ${SOURCES})
 set_target_properties(RemiliaPet PROPERTIES OUTPUT_NAME "蕾米埃尔桌宠_Qt6")
+target_compile_definitions(RemiliaPet PRIVATE REMILIA_PET_VERSION="${PROJECT_VERSION}")
 
 if(APPLE)
     set_target_properties(RemiliaPet PROPERTIES
@@ -119,13 +124,15 @@ target_link_libraries(RemiliaPet PRIVATE
     Qt6::Core
     Qt6::Gui
     Qt6::Widgets
+    Qt6::Network
 )
 
 # ── Windows 扩展功能系统库（均为 Windows SDK 自带，零新依赖）──────────
 if(WIN32)
     # dinput8/dxguid：DirectInput 手柄轮询；windowsapp：WinRT 总括库（RoGetActivationFactory/RoInitialize，
-    # SDK 不单独分发 combase.lib）；ole32：COM 运行时
-    target_link_libraries(RemiliaPet PRIVATE dinput8 dxguid windowsapp ole32)
+    # SDK 不单独分发 combase.lib）；ole32：COM 运行时；shell32：终端命令宽字符参数解析；
+    # advapi32：终端命令本地 IPC 读取当前用户 SID，按用户隔离命名管道
+    target_link_libraries(RemiliaPet PRIVATE dinput8 dxguid windowsapp ole32 shell32 advapi32)
     # C++/WinRT 投影头文件要求 /permissive-（两阶段查找），仅对该 TU 生效；
     # 新版 MSVC 已弃用 <experimental/coroutine>，需显式关闭该弃用错误（STL1011）。
     set_source_files_properties(src/mediainfo_win.cpp PROPERTIES

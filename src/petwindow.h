@@ -32,6 +32,12 @@ class QMenu;
 class QScreen;
 class QEvent;
 
+namespace Cli
+{
+struct Command;
+struct Result;
+} // namespace Cli
+
 class DesktopPet : public QLabel
 {
     Q_OBJECT
@@ -110,6 +116,8 @@ class DesktopPet : public QLabel
     int numberedResourceCount(const QString &dir, const QString &base, const QString &ext) const;
     // 键位显示：全局键盘钩子回调入口（由 petwindow.cpp 的自由函数 desktopPetHandleGlobalKey 调用）
     void onGlobalKey(const QString &text);
+    // 终端命令入口：由主实例的本地命令服务调用
+    Cli::Result executeCliCommand(const Cli::Command &command);
 
     protected:
     void mousePressEvent(QMouseEvent *event) override;
@@ -148,6 +156,11 @@ class DesktopPet : public QLabel
     void startAuthorFeature();
     void startResourceFeature();
     void toggleStayOnTop();
+    void setStayOnTop(bool on);
+    void resetPosition();
+    void setScalePercent(int percent);
+    void setMouseTransparent(bool on);
+    void setAutoStart(bool on);
     void saveSettings();
     void loadSettings();
     void loadOverrides();
